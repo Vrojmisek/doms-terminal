@@ -1,0 +1,10 @@
+node_modules/
+web/dist/
+artifacts/
+test-results/
+.env
+.env.*
+.dev.vars*
+.wrangler/
+.impeccable/
+*.log

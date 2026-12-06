@@ -1,0 +1,13 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "doms-terminal-demo",
+  "main": "worker/index.mjs",
+  "compatibility_date": "2026-12-06",
+  "compatibility_flags": ["fetch_redirect_error"],
+  "assets": {
+    "directory": "./web/dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "observability": { "enabled": false }
+}

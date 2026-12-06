@@ -1,0 +1,22 @@
+name: Public demo checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: npm run check:public
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          npm start > /tmp/doms-public-demo.log 2>&1 &
+          for attempt in 1 2 3 4 5; do curl -fsS http://127.0.0.1:5188/ > /dev/null && break || sleep 1; done
+          npm run test:e2e

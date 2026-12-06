@@ -1,0 +1,24 @@
+import React, { useEffect, useState } from 'react';
+import * as Tooltip from '@radix-ui/react-tooltip';
+import { useData, useUi } from '../store.js';
+
+function Item({ label, value, tone = 'ok', hint, children }) {
+  return <Tooltip.Root><Tooltip.Trigger asChild><span className={`sb-item ${tone}`} tabIndex={0}><i /><span className="sb-label">{label}</span><span className="sb-value">{value}</span>{children}</span></Tooltip.Trigger><Tooltip.Portal><Tooltip.Content className="tooltip" side="top" sideOffset={6}>{hint}</Tooltip.Content></Tooltip.Portal></Tooltip.Root>;
+}
+export function StatusBar() {
+  const demo = useData((s) => s.demo);
+  const connected = useData((s) => s.connected);
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => { const timer = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(timer); }, []);
+  const market = demo.market === 'sample' ? 'Ukázková data' : demo.market === 'public' ? 'Veřejné ceny Bybit' : demo.market === 'stale' ? 'Ceny zastaralé' : 'Načítám ceny…';
+  return <footer className="statusbar" aria-label="Stav terminálu">
+    <Item label="Server" value={connected ? 'simulátor' : 'načítám'} hint="Virtuální účet běží v této kartě prohlížeče." />
+    <Item label="Zprávy" value={demo.news === 'public' ? 'RSS' : demo.news === 'loading' ? 'načítám' : 'nedostupné'} tone={demo.news === 'public' ? 'ok' : 'warn'} hint="Federal Reserve Board RSS a označené fiktivní příklady. Obnova po pěti minutách." />
+    <Item label="Ceny" value={market} tone={demo.market === 'stale' ? 'bad' : demo.market === 'sample' ? 'warn' : 'ok'} hint={demo.market === 'sample' ? 'Ukázková historie vychází z veřejných svíčkových dat. Nejde o živý trh.' : 'Veřejné ceny obnovované po čtyřech sekundách. Při výpadku delším než 15 sekund se obchodování pozastaví.'} />
+    <Item label="Účet" value="DEMO" hint="10 000 virtuálních USDT. Obnovení stránky účet smaže." />
+    <Item label="Příkazy" value="lokální" hint="Žádné obchodní příkazy neopustí prohlížeč." />
+    <span className="sb-spacer" />
+    <button className="demo-source-button" onClick={() => useUi.getState().setSettingsOpen(true)}>Demo účet</button>
+    <span className="sb-clock"><b>{now.toLocaleTimeString('cs-CZ', { hour12: false })}</b><span>UTC {now.toISOString().slice(11, 19)}</span></span>
+  </footer>;
+}

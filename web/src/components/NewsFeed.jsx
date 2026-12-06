@@ -1,0 +1,212 @@
+import React, { memo } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { AArrowDown, AArrowUp, ArrowUpRight, Eraser, ExternalLink, Minus, Newspaper, Plus } from 'lucide-react';
+import { toast } from 'sonner';
+import { useData, useUi } from '../store.js';
+import { TradeGroup } from './TradeGroup.jsx';
+import { baseOf, fmtPct, fmtPrice, fmtTime } from '../format.js';
+
+const EASE_OUT = [0.16, 1, 0.3, 1];
+const PAGE = 60; // headlines rendered at once; older ones on demand
+// Blur is costly on phones; they get a plain fade + slide.
+const LIGHT_FX = typeof window !== 'undefined' && window.matchMedia('(max-width: 820px), (pointer: coarse)').matches;
+const ENTER = LIGHT_FX
+  ? { initial: { opacity: 0, y: -8 }, animate: { opacity: 1, y: 0 } }
+  : { initial: { opacity: 0, y: -6, filter: 'blur(3px)' }, animate: { opacity: 1, y: 0, filter: 'blur(0px)' } };
+
+/** Signature: live move since the headline, with a fill that grows with the move. */
+function CoinRow({ symbol, priceAtNews }) {
+  const live = useData((s) => s.prices[symbol]?.[0]);
+  const active = useUi((s) => s.charts[Math.min(s.active, 3)]?.symbol === symbol);
+  const showOnActive = useUi((s) => s.showOnActive);
+  const move = priceAtNews && live ? ((live - priceAtNews) / priceAtNews) * 100 : null;
+  const dir = move > 0 ? 'up' : move < 0 ? 'down' : 'flat';
+  const fill = move == null ? 0 : Math.min(Math.abs(move) / 10, 1);
+  return (
+    <div className={`coin ${active ? 'active' : ''}`}>
+      <div className="coin-info">
+        <button className="coin-symbol" onClick={() => showOnActive(symbol)} aria-label={`Zobrazit ${baseOf(symbol)} v aktivním grafu`} title={`Zobrazit ${baseOf(symbol)} v aktivním grafu`}>
+          <span>{baseOf(symbol)}</span>
+          <ArrowUpRight size={17} aria-hidden="true" />
+        </button>
+        <span className="coin-price">{fmtPrice(live)}</span>
+        <span className={`impact ${dir}`} title="Pohyb od načtení zprávy do dema; nejde o historický výnos">
+          <span className="impact-value">{move == null ? '–' : fmtPct(move)}</span>
+          <span className="impact-track">
+            <span className="impact-fill" style={{ transform: `scaleX(${Math.max(fill, 0.02)})` }} />
+          </span>
+        </span>
+      </div>
+      <div className="coin-trades">
+        <TradeGroup symbol={symbol} side="Buy" />
+        <TradeGroup symbol={symbol} side="Sell" />
+      </div>
+    </div>
+  );
+}
+
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Colours the coins the server recognised (tickers, $TAGS, project names) inside news text. */
+function Mentions({ text, highlights }) {
+  const showOnActive = useUi((s) => s.showOnActive);
+  if (!highlights?.length) return text;
+  const bySymbol = new Map(highlights);
+  const re = new RegExp(
+    `(?<![A-Za-z0-9])(${[...bySymbol.keys()].sort((a, b) => b.length - a.length).map(escapeRe).join('|')})(?![A-Za-z0-9])`,
+    'g',
+  );
+  const parts = [];
+  let last = 0;
+  for (const m of text.matchAll(re)) {
+    if (m.index > last) parts.push(text.slice(last, m.index));
+    const symbol = bySymbol.get(m[1]);
+    parts.push(
+      <span key={m.index} className="coin-mention" onClick={() => showOnActive(symbol)} title={`Zobrazit ${baseOf(symbol)} v grafu`}>
+        {m[1]}
+      </span>,
+    );
+    last = m.index + m[1].length;
+  }
+  if (last < text.length) parts.push(text.slice(last));
+  return parts;
+}
+
+const NewsItem = memo(function NewsItem({ item, reducedMotion }) {
+  const showAvatars = useUi((s) => s.showAvatars);
+  const showNewsBody = useUi((s) => s.showNewsBody);
+  const fresh = Date.now() - item.receivedAt < 15_000;
+  const delay = item.receivedAt - item.time;
+  const [expanded, setExpanded] = React.useState(false);
+  // On phones long text is clamped to a few lines so Long/Short stay visible; tap to expand.
+  const textLength = (item.title?.length || 0) + (showNewsBody ? (item.body?.length || 0) + (item.quote?.length || 0) : 0);
+  const long = textLength > 160;
+  return (
+    <motion.article
+      className={`news ${fresh ? 'fresh' : ''}`}
+      initial={fresh && !reducedMotion ? ENTER.initial : false}
+      animate={reducedMotion ? { opacity: 1 } : ENTER.animate}
+      transition={{ duration: reducedMotion ? 0 : 0.22, ease: EASE_OUT }}
+    >
+      <header className="news-meta">
+        {showAvatars && item.icon && <img className="news-avatar" src={item.icon} alt="" loading="lazy" />}
+        <span className={`news-source ${item.source.startsWith('UKÁZKA') ? 'test' : ''}`}>{item.source}</span>
+        <time className="news-time" dateTime={new Date(item.time).toISOString()} title={new Date(item.time).toLocaleString('cs-CZ')}>{item.source.startsWith('UKÁZKA') ? fmtTime(item.time) : new Date(item.time).toLocaleString('cs-CZ', { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</time>
+        {delay > 0 && delay < 600_000 && <span className="news-delay">+{(delay / 1000).toFixed(1)}s</span>}
+        {item.link && (
+          <a className="news-link" href={item.link} target="_blank" rel="noreferrer noopener" aria-label="Otevřít zdroj">
+            <ExternalLink size={13} />
+          </a>
+        )}
+      </header>
+      <div className={`news-text ${expanded ? 'expanded' : ''}`} onClick={(e) => long && !e.target.closest('.coin-mention') && setExpanded((v) => !v)}>
+      {item.title && (
+        <h3 className="news-title">
+          <Mentions text={item.title} highlights={item.highlights} />
+        </h3>
+      )}
+      {showNewsBody && item.body && (
+        <p className="news-body">
+          <Mentions text={item.body} highlights={item.highlights} />
+        </p>
+      )}
+      {showNewsBody && item.quote && (
+        <blockquote className="news-quote">
+          <Mentions text={item.quote} highlights={item.highlights} />
+        </blockquote>
+      )}
+      {long && <span className="news-more">{expanded ? 'Méně ▴' : 'Celá zpráva ▾'}</span>}
+      </div>
+      {item.symbols?.length > 0 && (
+        <div className="coins">
+          {item.symbols.map((s) => (
+            <CoinRow key={s} symbol={s} priceAtNews={item.prices?.[s]} />
+          ))}
+        </div>
+      )}
+    </motion.article>
+  );
+});
+
+export function NewsFeed() {
+  const reducedMotion = useReducedMotion();
+  const allNews = useData((s) => s.news);
+  const clearedAt = useUi((s) => s.clearedAt);
+  const news = React.useMemo(() => (clearedAt ? allNews.filter((n) => n.receivedAt > clearedAt) : allNews), [allNews, clearedAt]);
+  const hidden = allNews.length - news.length;
+  const [limit, setLimit] = React.useState(PAGE);
+  const clearDesk = () => {
+    if (!news.length) return;
+    const prev = clearedAt;
+    // Server clock of the newest item, so the PC clock cannot hide or show the wrong news.
+    setPref({ clearedAt: Math.max(...allNews.map((n) => n.receivedAt || 0)) });
+    toast('Zprávy vyčištěny', { action: { label: 'Vrátit', onClick: () => setPref({ clearedAt: prev }) }, duration: 6000 });
+  };
+  const treeStatus = useData((s) => s.status.tree);
+  const newsScale = useUi((s) => s.newsScale);
+  const setPref = useUi((s) => s.setPref);
+  const tradeScale = useUi((s) => s.tradeScale);
+  const clamp = (v) => Math.min(1.5, Math.max(0.85, Math.round(v * 100) / 100));
+  const zoom = (d) => setPref({ newsScale: clamp(newsScale + d) });
+  const zoomTrade = (d) => setPref({ tradeScale: clamp(tradeScale + d) });
+  return (
+    <section className="panel feed" aria-label="Zprávy">
+      <div className="panel-head">
+        <Newspaper size={14} />
+        <span>Zprávy</span>
+        <span className="count">{news.length}</span>
+        <button className="icon-button small clear-desk" onClick={clearDesk} disabled={!news.length} title="Vyčistit zprávy (čistý stůl)" aria-label="Vyčistit zprávy">
+          <Eraser size={14} />
+          <span>Vyčistit</span>
+        </button>
+        <div className="zoom" role="group" aria-label="Velikost tlačítek Long/Short">
+          <span className="zoom-label">Tlačítka</span>
+          <button className="icon-button small" onClick={() => zoomTrade(-0.05)} disabled={tradeScale <= 0.85} aria-label="Zmenšit tlačítka" title="Zmenšit tlačítka">
+            <Minus size={14} />
+          </button>
+          <span className="zoom-value">{Math.round(tradeScale * 100)} %</span>
+          <button className="icon-button small" onClick={() => zoomTrade(0.05)} disabled={tradeScale >= 1.5} aria-label="Zvětšit tlačítka" title="Zvětšit tlačítka">
+            <Plus size={14} />
+          </button>
+        </div>
+        <div className="zoom tight" role="group" aria-label="Velikost textu zpráv">
+          <button className="icon-button small" onClick={() => zoom(-0.05)} disabled={newsScale <= 0.85} aria-label="Zmenšit text zpráv" title="Zmenšit text">
+            <AArrowDown size={15} />
+          </button>
+          <span className="zoom-value">{Math.round(newsScale * 100)} %</span>
+          <button className="icon-button small" onClick={() => zoom(0.05)} disabled={newsScale >= 1.5} aria-label="Zvětšit text zpráv" title="Zvětšit text">
+            <AArrowUp size={15} />
+          </button>
+        </div>
+      </div>
+      <div className="feed-scroll">
+        {news.length === 0 && (
+          <div className="empty">
+            {treeStatus === 'no-key' ? (
+              'Veřejné RSS je nedostupné. Vyzkoušej fiktivní scénář.'
+            ) : hidden > 0 ? (
+              <>
+                Čistý stůl. Nové zprávy se objeví tady.
+                <button className="ghost-button empty-action" onClick={() => setPref({ clearedAt: 0 })}>
+                  Zobrazit {hidden} starších
+                </button>
+              </>
+            ) : (
+              'Zprávy jsou vyčištěné. Tlačítkem Nový scénář přidáš fiktivní příklad.'
+            )}
+          </div>
+        )}
+        <AnimatePresence initial={false}>
+          {news.slice(0, limit).map((item) => (
+            <NewsItem key={item.id} item={item} reducedMotion={reducedMotion} />
+          ))}
+        </AnimatePresence>
+        {news.length > limit && (
+          <button className="ghost-button feed-more" onClick={() => setLimit((l) => l + PAGE)}>
+            Starší zprávy ({news.length - limit})
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}

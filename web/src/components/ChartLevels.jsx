@@ -1,0 +1,190 @@
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { LineStyle } from 'lightweight-charts';
+import { GripHorizontal, LockKeyhole, Minus } from 'lucide-react';
+import { useUi } from '../store.js';
+import { ChartMenu, useTick } from './ChartAlerts.jsx';
+
+const styles = { solid: LineStyle.Solid, dashed: LineStyle.Dashed, dotted: LineStyle.Dotted };
+
+function LevelEditor({ level, levels, onSelect, onClose, round }) {
+  const ref = useRef(null);
+  const [draft, setDraft] = useState(level);
+  const change = (patch) => setDraft((d) => ({ ...d, ...patch }));
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  const save = (e) => {
+    e.preventDefault();
+    const price = round(Number(draft.price));
+    if (!(price > 0) || !Number.isFinite(price)) return;
+    useUi.getState().updateLevel(level.id, { ...draft, price, name: draft.name.trim() });
+    onClose();
+  };
+  return (
+    <dialog ref={ref} className="level-editor" aria-label="Upravit vodorovnou čáru" onCancel={onClose}>
+      <form onSubmit={save}>
+        <h3>Vodorovná čára · {level.symbol}</h3>
+        {levels.length > 1 && <label>Vybraná čára
+          <select value={level.id} onChange={(e) => onSelect(e.target.value)}>
+            {levels.map((l) => <option key={l.id} value={l.id}>{l.name || 'Úroveň'} · {l.price}</option>)}
+          </select>
+        </label>}
+        <label>Cena<input autoFocus type="number" step="any" required value={draft.price} onChange={(e) => change({ price: e.target.value })} /></label>
+        <label>Název<input maxLength={40} value={draft.name} onChange={(e) => change({ name: e.target.value })} /></label>
+        <label>Barva<input type="color" value={draft.color} onChange={(e) => change({ color: e.target.value })} /></label>
+        <label>Tloušťka<select value={draft.width} onChange={(e) => change({ width: Number(e.target.value) })}>
+          {[1, 2, 3, 4].map((w) => <option value={w} key={w}>{w} px</option>)}
+        </select></label>
+        <label>Styl<select value={draft.style} onChange={(e) => change({ style: e.target.value })}>
+          <option value="solid">Plná</option><option value="dashed">Čárkovaná</option><option value="dotted">Tečkovaná</option>
+        </select></label>
+        <label>Zamknout posun<input type="checkbox" checked={draft.locked} onChange={(e) => change({ locked: e.target.checked })} /></label>
+        <div className="level-buttons">
+          <button type="button" onClick={() => { useUi.getState().removeLevel(level.id); onClose(); }}>Smazat</button>
+          <button type="button" onClick={onClose}>Zrušit</button>
+          <button disabled={!(round(Number(draft.price)) > 0)}>Uložit</button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+
+function LevelLine({ level, chartRef, seriesRef, boxRef, handles, round, onEdit }) {
+  const handle = useRef(null);
+  const native = useRef(null);
+  const drag = useRef(null);
+  const price = useRef(level.price);
+  useLayoutEffect(() => {
+    const chart = chartRef.current;
+    const series = seriesRef.current;
+    const line = series.createPriceLine({ price: level.price });
+    native.current = line;
+    handles.current.set(level.id, { el: handle.current, price });
+    return () => {
+      handles.current.delete(level.id);
+      if (chartRef.current === chart) series.removePriceLine(line);
+    };
+  }, [level.id, chartRef, seriesRef, handles]);
+  useLayoutEffect(() => {
+    price.current = level.price;
+    native.current.applyOptions({ price: level.price, title: level.name, color: level.color,
+      lineWidth: level.width, lineStyle: styles[level.style], axisLabelVisible: true });
+  }, [level]);
+
+  const finish = (e, cancel) => {
+    const start = drag.current;
+    if (!start || start.id !== e.pointerId) return;
+    drag.current = null;
+    if (cancel) {
+      price.current = level.price;
+      native.current.applyOptions({ price: level.price });
+    } else if (start.moved) {
+      useUi.getState().updateLevel(level.id, { price: price.current });
+    } else onEdit(level.id);
+  };
+  return (
+    <button ref={handle} className="level-hit" hidden style={{ color: level.color }}
+      title={level.locked ? 'Upravit zamčenou čáru' : 'Klikni pro úpravu, přetáhni pro posun'}
+      aria-label={`Upravit čáru ${level.name} na ${level.price}`}
+      onClick={(e) => { if (!e.detail && !drag.current) onEdit(level.id); }}
+      onContextMenu={(e) => { e.preventDefault(); onEdit(level.id); }}
+      onPointerDown={(e) => {
+        if (e.button !== 0 || !e.isPrimary) return;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        drag.current = { id: e.pointerId, y: e.clientY, moved: false };
+      }}
+      onPointerMove={(e) => {
+        const start = drag.current;
+        if (!start || start.id !== e.pointerId || level.locked) return;
+        if (!start.moved && Math.abs(e.clientY - start.y) < 3) return;
+        const p = round(seriesRef.current.coordinateToPrice(e.clientY - boxRef.current.getBoundingClientRect().top));
+        if (!(p > 0)) return;
+        start.moved = true;
+        price.current = p;
+        native.current.applyOptions({ price: p });
+      }}
+      onPointerUp={(e) => finish(e, false)} onLostPointerCapture={(e) => finish(e, true)}>
+      {level.locked ? <LockKeyhole size={12} /> : <GripHorizontal size={14} />}
+    </button>
+  );
+}
+
+export const ChartLevels = React.memo(function ChartLevels({ chartRef, boxRef, seriesRef, symbol }) {
+  const all = useUi((s) => s.levels);
+  const levels = useMemo(() => all.filter((l) => l.symbol === symbol), [all, symbol]);
+  const [selected, select] = useState(null);
+  const [placing, setPlacing] = useState(false);
+  const handles = useRef(new Map());
+  const editing = levels.find((l) => l.id === selected);
+  const round = useTick(symbol);
+  const hasLevels = levels.length > 0;
+  useEffect(() => {
+    if (!hasLevels) return;
+    const chart = chartRef.current;
+    const series = seriesRef.current;
+    let frame;
+    const position = () => {
+      const height = boxRef.current.clientHeight - chart.timeScale().height();
+      const width = chart.timeScale().width() + 'px';
+      const positions = [...handles.current.values()].map(({ el, price }) => ({ el, y: series.priceToCoordinate(price.current) }));
+      // Read chart geometry once, then apply changed positions together.
+      for (const { el, y } of positions) {
+        const outside = y == null || y < 0 || y >= height;
+        if (el.hidden !== outside) el.hidden = outside;
+        if (!outside) {
+          const transform = `translateY(${Math.round(y)}px) translateY(-50%)`;
+          if (el.style.transform !== transform) el.style.transform = transform;
+          if (el.style.width !== width) el.style.width = width;
+        }
+      }
+      frame = requestAnimationFrame(position);
+    };
+    frame = requestAnimationFrame(position);
+    return () => cancelAnimationFrame(frame);
+  }, [hasLevels, chartRef, seriesRef, boxRef]);
+  const add = useCallback((price) => {
+    if (!(price > 0) || !Number.isFinite(price)) return;
+    const id = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
+    useUi.getState().addLevel({ id, symbol, price, color: '#669df6', width: 1, style: 'solid', name: '', locked: false });
+    setPlacing(false);
+  }, [symbol]);
+  useEffect(() => {
+    if (!placing) return;
+    const chart = chartRef.current;
+    const place = ({ point }) => {
+      if (point) add(round(seriesRef.current.coordinateToPrice(point.y)));
+    };
+    const cancel = (event) => { if (event.key === 'Escape') setPlacing(false); };
+    chart.subscribeClick(place);
+    window.addEventListener('keydown', cancel);
+    return () => {
+      if (chartRef.current === chart) chart.unsubscribeClick(place);
+      window.removeEventListener('keydown', cancel);
+    };
+  }, [placing, chartRef, seriesRef, add, round]);
+  useEffect(() => {
+    const box = boxRef.current;
+    if (!box) return undefined;
+    const onToolActivate = (event) => {
+      if (event.detail?.tool && event.detail.tool !== 'level') setPlacing(false);
+    };
+    box.addEventListener('chart:tool-activate', onToolActivate);
+    return () => box.removeEventListener('chart:tool-activate', onToolActivate);
+  }, [boxRef]);
+  const togglePlacing = () => {
+    const next = !placing;
+    setPlacing(next);
+    if (next) boxRef.current?.dispatchEvent(new CustomEvent('chart:tool-activate', { detail: { tool: 'level' } }));
+  };
+  return <>
+    <button className="level-tool" title="Vložit vodorovnou čáru" aria-label="Vložit vodorovnou čáru" aria-pressed={placing}
+      onClick={togglePlacing}>
+      <Minus size={16} />{placing && 'Vyber cenu v grafu'}
+    </button>
+    {levels.map((level) => <LevelLine key={level.id} {...{ level, chartRef, boxRef, seriesRef, handles, round }} onEdit={select} />)}
+    <ChartMenu {...{ seriesRef, boxRef, symbol }} onNewLevel={add} onManageLevels={levels.length ? () => select(levels[0].id) : null} />
+    {editing && <LevelEditor key={editing.id} level={editing} levels={levels} round={round} onSelect={select} onClose={() => select(null)} />}
+  </>;
+});

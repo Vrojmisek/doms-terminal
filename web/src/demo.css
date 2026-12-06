@@ -1,0 +1,7 @@
+/* Original terminal layout, typography and theme tokens; demo controls stay in Settings. */
+.brand .env { margin-inline-start: 10px; font-size: 10px; vertical-align: middle; }
+.set-row .demo-account-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.demo-account-note { color: var(--muted); font-size: 12px; line-height: 1.65; }
+.demo-account-note a { color: var(--text); text-underline-offset: 3px; }
+.statusbar .demo-source-button { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
+.demo-source-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }

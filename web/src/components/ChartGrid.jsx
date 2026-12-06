@@ -1,0 +1,491 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { createChart, CrosshairMode, LineStyle, LineType } from 'lightweight-charts';
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+import { Panel, PanelGroup } from 'react-resizable-panels';
+import { BarChart2, Check, ChevronDown, Maximize2, Minimize2 } from 'lucide-react';
+import { ResizeHandle } from './ResizeHandle.jsx';
+import { PositionLayer } from './ChartPosition.jsx';
+import { AlertLayer } from './ChartAlerts.jsx';
+import { ChartLevels } from './ChartLevels.jsx';
+import { ChartRuler } from './ChartRuler.jsx';
+import { TradeGroup } from './TradeGroup.jsx';
+import { useData, useUi } from '../store.js';
+import { order, subscribe, loadHistory } from '../server.js';
+import { baseOf, fmtPct, fmtPrice, fmtSize } from '../format.js';
+
+function ChartQuote({ symbol }) {
+  const price = useData((s) => s.prices[symbol]?.[0]);
+  const change = useData((s) => s.prices[symbol]?.[1]);
+  return <>
+    <span className="chart-price">{fmtPrice(price)}</span>
+    <span className={`chart-change ${change > 0 ? 'up' : change < 0 ? 'down' : ''}`}>{fmtPct(change)}</span>
+  </>;
+}
+
+function ChartActions({ symbol }) {
+  const canTrade = useData((s) => s.connected && s.settings.canTrade);
+  const usd = useUi((s) => s.size);
+  const busyL = useData((s) => Boolean(s.pending[`${symbol}:Buy:${usd}`]));
+  const busyS = useData((s) => Boolean(s.pending[`${symbol}:Sell:${usd}`]));
+  return (
+    <div className="chart-actions">
+      <button
+        className="trade long"
+        disabled={!canTrade || busyL}
+        onClick={() => order(symbol, 'Buy', usd)}
+        aria-label={`Long ${baseOf(symbol)} za ${usd} USD`}
+      >
+        {busyL ? '…' : `Long ${fmtSize(usd)}`}
+      </button>
+      <button
+        className="trade short"
+        disabled={!canTrade || busyS}
+        onClick={() => order(symbol, 'Sell', usd)}
+        aria-label={`Short ${baseOf(symbol)} za ${usd} USD`}
+      >
+        {busyS ? '…' : `Short ${fmtSize(usd)}`}
+      </button>
+    </div>
+  );
+}
+
+const INTERVALS = [
+  ['1', '1m'],
+  ['5', '5m'],
+  ['15', '15m'],
+  ['60', '1h'],
+  ['240', '4h'],
+  ['D', '1D'],
+];
+const INTERVAL_SEC = { s1: 1, s5: 5, 1: 60, 3: 180, 5: 300, 15: 900, 60: 3600, 240: 14400, D: 86400 };
+
+const decimalsOf = (step) => {
+  const s = String(step || '');
+  const i = s.indexOf('.');
+  return i < 0 ? 0 : s.replace(/0+$/, '').length - i - 1;
+};
+
+const alpha = (hex, a) => {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+  if (!m) return hex;
+  const n = parseInt(m[1], 16);
+  return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
+};
+const VOLUME_MODES = [
+  ['off', 'Bez volume'],
+  ['bars', 'Sloupce (po svíčkách)'],
+  ['area', 'Plocha (plynulá)'],
+];
+// Volume lives in the bottom strip; candles keep the space above it.
+const VOL_MARGINS = { top: 0.84, bottom: 0 };
+const PRICE_MARGINS = { on: { top: 0.1, bottom: 0.2 }, off: { top: 0.12, bottom: 0.08 } };
+// Short-lived previews keep recently visited charts visible while fresh history loads.
+const historyCache = new Map();
+const HISTORY_PREVIEW_MS = 30_000;
+const HISTORY_PREVIEW_LIMIT = 12;
+
+/** Volume as coloured bars (per candle) or a smooth filled area, in its own hidden scale at the bottom. */
+/** USD volume of a bar: Bybit (`volume`) plus Binance (`vbn`) unless only Bybit is wanted. */
+const barVolume = (bar, source) => (bar.volume || 0) + (source === 'bybit' ? 0 : bar.vbn || 0);
+function volumePoint(bar, mode, t, source) {
+  const value = barVolume(bar, source);
+  if (mode === 'bars') return { time: bar.time, value, color: alpha(bar.close >= bar.open ? t.long : t.short, 0.32) };
+  return { time: bar.time, value };
+}
+function VolumeMenu({ value, onChange, source, onSource }) {
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild>
+        <button className={`vol-toggle ${value !== 'off' ? 'on' : ''}`} aria-label="Volume" title="Volume">
+          <BarChart2 size={13} />
+          Vol
+        </button>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content className="menu" align="end" sideOffset={6}>
+          <DropdownMenu.Label className="menu-label">Volume</DropdownMenu.Label>
+          {VOLUME_MODES.map(([v, label]) => (
+            <DropdownMenu.Item key={v} className="menu-item" onSelect={() => onChange(v)}>
+              {label}
+              {value === v && <Check size={14} className="menu-check" />}
+            </DropdownMenu.Item>
+          ))}
+          <DropdownMenu.Separator className="menu-sep" />
+          <DropdownMenu.Label className="menu-label">Zdroj (v USD)</DropdownMenu.Label>
+          {[
+
+            ['bybit', 'Veřejný objem Bybit'],
+          ].map(([v, label]) => (
+            <DropdownMenu.Item key={v} className="menu-item" onSelect={() => onSource(v)}>
+              {label}
+              {source === v && <Check size={14} className="menu-check" />}
+            </DropdownMenu.Item>
+          ))}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+
+function themeColors() {
+  const css = getComputedStyle(document.documentElement);
+  const v = (name) => css.getPropertyValue(name).trim();
+  return {
+    surface: v('--surface'),
+    text: v('--muted'),
+    faint: v('--faint'),
+    line: v('--line'),
+    long: v('--long'),
+    short: v('--short'),
+    accent: v('--accent'),
+  };
+}
+
+export function ChartPane({ index }) {
+  const [expanded, setExpanded] = useState(false);
+  const paneRef = useRef(null);
+  const expandButtonRef = useRef(null);
+  useEffect(() => {
+    if (!expanded) return;
+    // Keep chart instances and panel sizes intact. Only the selected pane grows;
+    // background controls must also leave the keyboard/accessibility navigation.
+    const background = [];
+    let node = paneRef.current;
+    while (node?.parentElement && node !== document.body) {
+      for (const sibling of node.parentElement.children) {
+        if (sibling !== node && sibling instanceof HTMLElement && !sibling.inert) {
+          sibling.inert = true;
+          background.push(sibling);
+        }
+      }
+      node = node.parentElement;
+    }
+    const escape = (event) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      // Menus and editors close first; another Escape returns to the layout.
+      if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')) return;
+      setExpanded(false);
+    };
+    window.addEventListener('keydown', escape);
+    return () => {
+      window.removeEventListener('keydown', escape);
+      for (const element of background) element.inert = false;
+      expandButtonRef.current?.focus({ preventScroll: true });
+    };
+  }, [expanded]);
+  const chart = useUi((s) => s.charts[index]);
+  const isActive = useUi((s) => s.active === index);
+  const theme = useUi((s) => s.theme);
+  const setChart = useUi((s) => s.setChart);
+  const setActive = useUi((s) => s.setActive);
+  const openPicker = useUi((s) => s.openPicker);
+  const volume = useUi((s) => s.volume) || 'area';
+  const volSource = useUi((s) => s.volSource) || 'both';
+  const volSourceRef = useRef(volSource);
+  volSourceRef.current = volSource;
+  const setPref = useUi((s) => s.setPref);
+  const { symbol, interval } = chart;
+
+  const market = useData((s) => s.markets.find((m) => m.symbol === symbol));
+  const news = useData((s) => s.news);
+  const boxRef = useRef(null);
+  const chartRef = useRef(null);
+  const seriesRef = useRef(null);
+  const volRef = useRef(null); // volume series (bars or area), null when off
+  const barsRef = useRef([]); // loaded bars, so the volume can be redrawn when its style changes
+  const colorsRef = useRef(null);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const [reload, setReload] = useState(0);
+  const [ready, setReady] = useState(false); // chart exists -> overlays may use it
+
+  useEffect(() => {
+    const c = createChart(boxRef.current, {
+      autoSize: true,
+      layout: { background: { color: 'transparent' }, fontFamily: 'Geist Mono Variable, monospace', fontSize: 11 },
+      grid: { vertLines: { visible: false }, horzLines: { visible: false } },
+      crosshair: { mode: CrosshairMode.Normal },
+      rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.12, bottom: 0.08 } },
+      timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false, rightOffset: 6 },
+      localization: { locale: 'cs-CZ' },
+      handleScale: { axisPressedMouseMove: true },
+    });
+    seriesRef.current = c.addCandlestickSeries({ borderVisible: false });
+    chartRef.current = c;
+    setReady(true);
+    return () => {
+      setReady(false);
+      c.remove();
+      chartRef.current = null;
+    };
+  }, []);
+
+  // Theme colours come from CSS tokens.
+  useEffect(() => {
+    const t = themeColors();
+    colorsRef.current = t;
+    chartRef.current.applyOptions({
+      layout: { textColor: t.text },
+      crosshair: {
+        vertLine: { color: t.faint, labelBackgroundColor: t.line, style: LineStyle.Dotted },
+        horzLine: { color: t.faint, labelBackgroundColor: t.line, style: LineStyle.Dotted },
+      },
+    });
+    seriesRef.current.applyOptions({
+      upColor: t.long,
+      downColor: t.short,
+      wickUpColor: t.long,
+      wickDownColor: t.short,
+      priceLineColor: t.faint,
+    });
+  }, [theme]);
+
+  useEffect(() => {
+    seriesRef.current.applyOptions({
+      priceFormat: { type: 'price', precision: decimalsOf(market?.tickSize), minMove: Number(market?.tickSize) || 0.01 },
+    });
+  }, [market?.tickSize]);
+
+  // Volume: created/removed when the style or theme changes; data comes from barsRef.
+  const drawVolume = () => {
+    const v = volRef.current;
+    if (!v) return;
+    const t = colorsRef.current;
+    v.setData(barsRef.current.map((b) => volumePoint(b, v.mode, t, volSourceRef.current)));
+  };
+  useEffect(() => {
+    const c = chartRef.current;
+    if (volRef.current) {
+      c.removeSeries(volRef.current);
+      volRef.current = null;
+    }
+    c.priceScale('right').applyOptions({ scaleMargins: PRICE_MARGINS[volume === 'off' ? 'off' : 'on'] });
+    if (volume === 'off') return;
+    const t = colorsRef.current;
+    const common = { priceScaleId: 'vol', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false };
+    const s =
+      volume === 'bars'
+        ? c.addHistogramSeries({ ...common, base: 0 })
+        : c.addAreaSeries({
+            ...common,
+            lineType: LineType.Curved,
+            lineWidth: 1,
+            lineColor: alpha(t.text, 0.45),
+            topColor: alpha(t.text, 0.22),
+            bottomColor: alpha(t.text, 0.02),
+            crosshairMarkerVisible: false,
+          });
+    c.priceScale('vol').applyOptions({ scaleMargins: VOL_MARGINS, visible: false });
+    s.mode = volume;
+    volRef.current = s;
+    drawVolume();
+  }, [volume, theme]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(drawVolume, [volSource]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // History via REST, live bars via the server socket.
+  useEffect(() => {
+    let cancelled = false;
+    let historyLoading = true;
+    let frame = null;
+    const controller = new AbortController();
+    const received = new Map();
+    const pending = new Map();
+    const cacheKey = `${symbol}:${interval}`;
+    const cached = historyCache.get(cacheKey);
+    const preview = cached && Date.now() - cached.at < HISTORY_PREVIEW_MS ? cached.bars.slice() : [];
+    setLoading(true);
+    setLoadError(false);
+    barsRef.current = preview;
+    seriesRef.current.setData(preview);
+    drawVolume();
+    const secondsChart = interval.startsWith('s');
+    chartRef.current.applyOptions({ timeScale: { secondsVisible: secondsChart, barSpacing: secondsChart ? 5 : 6 } });
+    // A manually dragged/zoomed price axis switches auto-scale off and keeps the old coin's
+    // price range (BTC 44 000 on a SOL chart = empty chart). New coin or interval -> fit again.
+    const fitNewCoin = () => {
+      const c = chartRef.current;
+      if (!c) return;
+      c.priceScale('right').applyOptions({ autoScale: true });
+      try {
+        c.priceScale('vol').applyOptions({ autoScale: true });
+      } catch {
+        /* volume off – no such scale */
+      }
+      c.timeScale().scrollToRealTime();
+    };
+    fitNewCoin();
+    const flush = () => {
+      frame = null;
+      for (const bar of [...pending.values()].sort((a, b) => a.time - b.time)) {
+        const list = barsRef.current;
+        const last = list[list.length - 1];
+        if (last && bar.time < last.time) continue;
+        seriesRef.current.update(bar);
+        if (last?.time === bar.time) list[list.length - 1] = bar;
+        else list.push(bar);
+        const v = volRef.current;
+        if (v) v.update(volumePoint(bar, v.mode, colorsRef.current, volSourceRef.current));
+      }
+      pending.clear();
+    };
+    loadHistory(symbol, interval, controller.signal)
+      .then((bars) => {
+        if (cancelled) return;
+        if (!Array.isArray(bars)) throw new Error('Invalid history response');
+        const merged = new Map(bars.map((bar) => [bar.time, bar]));
+        // Live messages received during the request are newer than its snapshot.
+        for (const [time, bar] of received) merged.set(time, bar);
+        const combined = [...merged.values()].sort((a, b) => a.time - b.time);
+        historyLoading = false;
+        received.clear();
+        pending.clear();
+        barsRef.current = combined;
+        seriesRef.current.setData(combined);
+        drawVolume();
+        fitNewCoin();
+      })
+      .catch(() => {
+        if (!cancelled) setLoadError(true);
+      })
+      .finally(() => {
+        historyLoading = false;
+        received.clear();
+        if (!cancelled) setLoading(false);
+      });
+    const off = subscribe((m) => {
+      if (m.t !== 'kline' || m.symbol !== symbol || m.interval !== interval) return;
+      if (historyLoading) received.set(m.bar.time, m.bar);
+      pending.set(m.bar.time, m.bar);
+      if (frame == null) frame = requestAnimationFrame(flush);
+    });
+    return () => {
+      cancelled = true;
+      controller.abort();
+      if (frame != null) cancelAnimationFrame(frame);
+      // Include updates waiting for the next paint in the cached preview.
+      const merged = new Map(barsRef.current.map((bar) => [bar.time, bar]));
+      for (const [time, bar] of pending) merged.set(time, bar);
+      if (merged.size) {
+        historyCache.delete(cacheKey);
+        historyCache.set(cacheKey, { at: Date.now(), bars: [...merged.values()].sort((a, b) => a.time - b.time).slice(-1000) });
+        if (historyCache.size > HISTORY_PREVIEW_LIMIT) historyCache.delete(historyCache.keys().next().value);
+      }
+      off();
+    };
+  }, [symbol, interval, reload]);
+
+  // Headlines about this coin, at their minute.
+  useEffect(() => {
+    const step = INTERVAL_SEC[interval] || 60;
+    const accent = colorsRef.current.accent;
+    const markers = news
+      .filter((n) => n.symbols?.includes(symbol))
+      .map((n) => ({
+        time: Math.floor(n.time / 1000 / step) * step,
+        position: 'aboveBar',
+        color: accent,
+        shape: 'circle',
+        size: 0.6,
+      }))
+      .sort((a, b) => a.time - b.time);
+    seriesRef.current.setMarkers(markers);
+  }, [news, symbol, interval, theme]);
+
+  return (
+    <div ref={paneRef} className={`panel chart-pane ${isActive ? 'active' : ''} ${expanded ? 'expanded' : ''}`} onMouseDown={() => !isActive && setActive(index)}>
+      <div className="chart-head">
+        <div className="chart-head-main">
+        <button className="symbol-button" onClick={() => openPicker(index)} aria-label="Vybrat coin">
+          <span className="symbol-base">{baseOf(symbol)}</span>
+          <span className="symbol-quote">USDT</span>
+          <ChevronDown size={14} />
+        </button>
+        <ChartQuote symbol={symbol} />
+        <div className="intervals" role="radiogroup" aria-label="Interval">
+          {INTERVALS.map(([v, label]) => (
+            <button
+              key={v}
+              role="radio"
+              aria-checked={interval === v}
+              className={interval === v ? 'on' : ''}
+              onClick={() => setChart(index, { interval: v })}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <VolumeMenu value={volume} onChange={(v) => setPref({ volume: v })} source={volSource} onSource={(v) => setPref({ volSource: v })} />
+        </div>
+        {symbol !== 'BTCUSDT' && <ChartActions symbol={symbol} />}
+
+        <button
+          ref={expandButtonRef}
+          className="icon-button chart-expand"
+          aria-label={expanded ? 'Vrátit rozložení grafů' : 'Zvětšit graf na celou stránku'}
+          title={expanded ? 'Vrátit rozložení grafů (Esc)' : 'Zvětšit graf na celou stránku'}
+          aria-pressed={expanded}
+          onClick={() => { setActive(index); setExpanded((value) => !value); }}
+        >
+          {expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+        </button>
+      </div>
+
+      {symbol === 'BTCUSDT' && (
+        <div className="chart-btc-actions">
+          <TradeGroup symbol={symbol} side="Buy" />
+          <TradeGroup symbol={symbol} side="Sell" />
+        </div>
+      )}
+      <div className="chart-body">
+        <div className="chart-canvas" ref={boxRef} />
+        {ready && <AlertLayer key={`alerts:${symbol}`} seriesRef={seriesRef} boxRef={boxRef} symbol={symbol} theme={theme} />}
+        {ready && <PositionLayer key={`position:${symbol}`} chartRef={chartRef} seriesRef={seriesRef} boxRef={boxRef} symbol={symbol} theme={theme} />}
+        {ready && <ChartLevels key={symbol} chartRef={chartRef} seriesRef={seriesRef} boxRef={boxRef} symbol={symbol} />}
+        {ready && <ChartRuler chartRef={chartRef} seriesRef={seriesRef} boxRef={boxRef} symbol={symbol} interval={interval} />}
+        {loading && <div className="chart-loading">{barsRef.current.length ? 'Aktualizuji' : 'Načítám'} {baseOf(symbol)}…</div>}
+        {loadError && <button className="chart-retry" onClick={() => setReload((n) => n + 1)}>Historie se nenačetla · Zkusit znovu</button>}
+      </div>
+    </div>
+  );
+}
+
+export function ChartGrid() {
+  const layout = useUi((s) => s.layout);
+  if (layout === '2h' || layout === '2v') {
+    const dir = layout === '2h' ? 'horizontal' : 'vertical';
+    return (
+      <PanelGroup key={layout} direction={dir} autoSaveId={`nt-charts-${layout}`}>
+        <Panel minSize={20} order={1}>
+          <ChartPane index={0} />
+        </Panel>
+        <ResizeHandle direction={dir} />
+        <Panel minSize={20} order={2}>
+          <ChartPane index={1} />
+        </Panel>
+      </PanelGroup>
+    );
+  }
+  if (layout === '4') {
+    return (
+      <PanelGroup key="4" direction="vertical" autoSaveId="nt-charts-4">
+        {[0, 2].map((row, r) => (
+          <React.Fragment key={row}>
+            {r === 1 && <ResizeHandle direction="vertical" />}
+            <Panel minSize={20} order={r + 1}>
+              <PanelGroup direction="horizontal" autoSaveId={`nt-charts-4-row${r}`}>
+                <Panel minSize={20} order={1}>
+                  <ChartPane index={row} />
+                </Panel>
+                <ResizeHandle />
+                <Panel minSize={20} order={2}>
+                  <ChartPane index={row + 1} />
+                </Panel>
+              </PanelGroup>
+            </Panel>
+          </React.Fragment>
+        ))}
+      </PanelGroup>
+    );
+  }
+  return <ChartPane index={0} />;
+}
