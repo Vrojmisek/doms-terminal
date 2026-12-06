@@ -1,15 +1,15 @@
 # DOMS Terminal deployment
 
-Public app: https://dominik-vojtisek.pages.dev/terminal/
+Demo: https://dominik-vojtisek.pages.dev/terminal/
 
-Public source: https://github.com/Vrojmisek/doms-terminal
+Source: https://github.com/Vrojmisek/doms-terminal
 
-The application reuses the portfolio's existing Cloudflare Pages project. The portfolio repository includes an allowlisted snapshot of this public source under `apps/doms-terminal/`. Its build runs `scripts/build-terminal.mjs`, builds with Vite base `/terminal/`, copies only the generated static output into `dist/terminal/`, and routes `/terminal/api/*` to Pages Functions. The function adapter imports this project's `worker/public-api.mjs`; it does not import any private terminal code or credentials.
+The existing portfolio Cloudflare Pages project includes an allowlisted copy under `apps/doms-terminal/`. Its build runs `scripts/build-terminal.mjs`, builds Vite with base `/terminal/`, copies static output to `dist/terminal/` and routes `/terminal/api/*` to Pages Functions. The function imports only `worker/public-api.mjs`. No private terminal code, runtime or credentials are deployed.
 
-Portfolio project links are active in Czech and English, both on the DOMS project card and in its hero preview. The screenshot is a direct capture of the public interface with normal market candlesticks and a virtual position.
+DOMS is the second portfolio project, immediately after n8n, in Czech and English. Its project card and hero preview link directly to the demo and public repository. Screenshots show simulated stock candlesticks. The app opens with a welcome/tutorial dialog and a prominent DEMO badge.
 
-For updates, validate this public source, synchronize its explicit allowlist into the portfolio's `apps/doms-terminal/`, run the portfolio build and tests, then push the reviewed changes to each repository separately. The existing portfolio `main` integration triggers Cloudflare Pages. Never copy the private NewsTerminal folder, installed EXE or runtime files.
+For updates: validate the public project, synchronize its explicit publication allowlist into the portfolio mirror, remove obsolete mirrored files, build and test the portfolio, then commit/push each repository separately. Portfolio main triggers the existing Pages deployment. Do not copy the private NewsTerminal folder or installed desktop app.
 
-The standalone local Node server still runs with `npm ci`, `npm run build`, `npm start` at http://127.0.0.1:5188. The standalone Worker configuration is an optional alternative host, not required for the portfolio deployment.
+Local run: `npm ci`, `npm run build`, `npm start` at http://127.0.0.1:5188. The standalone Worker is an optional alternative host.
 
-Post-deployment checks: real `/terminal/` page and asset URLs, active portfolio buttons, GET-only API, independent virtual accounts, trades and closes, mobile layout, and labelled fallback when a market data source is unavailable. The application requires no exchange credentials or paid subscriptions. Hosting limits and regional public-data restrictions remain provider constraints.
+After deployment check the real page/assets, welcome dialog, active portfolio links, stock symbols, GET-only API, independent virtual accounts, trades/closes and mobile layout. RSS is the only external data source; prices are generated even when RSS is unavailable. No paid subscription or exchange credentials are required. Hosting quotas remain provider constraints.

@@ -1,9 +1,6 @@
 export function fmtPrice(p) {
   if (p == null || !Number.isFinite(p)) return '–';
-  if (p >= 1000) return p.toLocaleString('en-US', { maximumFractionDigits: 1 });
-  if (p >= 1) return p.toFixed(4).replace(/0{1,2}$/, '');
-  if (p >= 0.01) return p.toFixed(5);
-  return p.toPrecision(4);
+  return p.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 export function fmtUsd(v, digits = 2) {
@@ -24,7 +21,7 @@ export function fmtTime(ms) {
 }
 
 export function baseOf(symbol) {
-  return symbol.replace(/USDT$/, '');
+  return symbol;
 }
 
 export function storageGet(key, fallback) {

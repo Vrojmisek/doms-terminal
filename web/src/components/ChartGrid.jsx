@@ -8,7 +8,6 @@ import { PositionLayer } from './ChartPosition.jsx';
 import { AlertLayer } from './ChartAlerts.jsx';
 import { ChartLevels } from './ChartLevels.jsx';
 import { ChartRuler } from './ChartRuler.jsx';
-import { TradeGroup } from './TradeGroup.jsx';
 import { useData, useUi } from '../store.js';
 import { order, subscribe, loadHistory } from '../server.js';
 import { baseOf, fmtPct, fmtPrice, fmtSize } from '../format.js';
@@ -85,8 +84,8 @@ const HISTORY_PREVIEW_MS = 30_000;
 const HISTORY_PREVIEW_LIMIT = 12;
 
 /** Volume as coloured bars (per candle) or a smooth filled area, in its own hidden scale at the bottom. */
-/** USD volume of a bar: Bybit (`volume`) plus Binance (`vbn`) unless only Bybit is wanted. */
-const barVolume = (bar, source) => (bar.volume || 0) + (source === 'bybit' ? 0 : bar.vbn || 0);
+/** Fictional volume supplied by the equity simulator. */
+const barVolume = (bar) => bar.volume || 0;
 function volumePoint(bar, mode, t, source) {
   const value = barVolume(bar, source);
   if (mode === 'bars') return { time: bar.time, value, color: alpha(bar.close >= bar.open ? t.long : t.short, 0.32) };
@@ -114,7 +113,7 @@ function VolumeMenu({ value, onChange, source, onSource }) {
           <DropdownMenu.Label className="menu-label">Zdroj (v USD)</DropdownMenu.Label>
           {[
 
-            ['bybit', 'Veřejný objem Bybit'],
+            ['simulated', 'Simulovaný objem'],
           ].map(([v, label]) => (
             <DropdownMenu.Item key={v} className="menu-item" onSelect={() => onSource(v)}>
               {label}
@@ -180,7 +179,7 @@ export function ChartPane({ index }) {
   const setActive = useUi((s) => s.setActive);
   const openPicker = useUi((s) => s.openPicker);
   const volume = useUi((s) => s.volume) || 'area';
-  const volSource = useUi((s) => s.volSource) || 'both';
+  const volSource = useUi((s) => s.volSource) || 'simulated';
   const volSourceRef = useRef(volSource);
   volSourceRef.current = volSource;
   const setPref = useUi((s) => s.setPref);
@@ -395,9 +394,9 @@ export function ChartPane({ index }) {
     <div ref={paneRef} className={`panel chart-pane ${isActive ? 'active' : ''} ${expanded ? 'expanded' : ''}`} onMouseDown={() => !isActive && setActive(index)}>
       <div className="chart-head">
         <div className="chart-head-main">
-        <button className="symbol-button" onClick={() => openPicker(index)} aria-label="Vybrat coin">
+        <button className="symbol-button" onClick={() => openPicker(index)} aria-label="Vybrat akcii">
           <span className="symbol-base">{baseOf(symbol)}</span>
-          <span className="symbol-quote">USDT</span>
+          <span className="symbol-quote">USD</span>
           <ChevronDown size={14} />
         </button>
         <ChartQuote symbol={symbol} />
@@ -416,7 +415,7 @@ export function ChartPane({ index }) {
         </div>
         <VolumeMenu value={volume} onChange={(v) => setPref({ volume: v })} source={volSource} onSource={(v) => setPref({ volSource: v })} />
         </div>
-        {symbol !== 'BTCUSDT' && <ChartActions symbol={symbol} />}
+        <ChartActions symbol={symbol} />
 
         <button
           ref={expandButtonRef}
@@ -430,12 +429,6 @@ export function ChartPane({ index }) {
         </button>
       </div>
 
-      {symbol === 'BTCUSDT' && (
-        <div className="chart-btc-actions">
-          <TradeGroup symbol={symbol} side="Buy" />
-          <TradeGroup symbol={symbol} side="Sell" />
-        </div>
-      )}
       <div className="chart-body">
         <div className="chart-canvas" ref={boxRef} />
         {ready && <AlertLayer key={`alerts:${symbol}`} seriesRef={seriesRef} boxRef={boxRef} symbol={symbol} theme={theme} />}

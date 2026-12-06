@@ -10,12 +10,12 @@ export function StatusBar() {
   const connected = useData((s) => s.connected);
   const [now, setNow] = useState(() => new Date());
   useEffect(() => { const timer = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(timer); }, []);
-  const market = demo.market === 'sample' ? 'Ukázková data' : demo.market === 'public' ? 'Veřejné ceny Bybit' : demo.market === 'stale' ? 'Ceny zastaralé' : 'Načítám ceny…';
+  const market = 'Simulované akcie';
   return <footer className="statusbar" aria-label="Stav terminálu">
     <Item label="Server" value={connected ? 'simulátor' : 'načítám'} hint="Virtuální účet běží v této kartě prohlížeče." />
     <Item label="Zprávy" value={demo.news === 'public' ? 'RSS' : demo.news === 'loading' ? 'načítám' : 'nedostupné'} tone={demo.news === 'public' ? 'ok' : 'warn'} hint="Federal Reserve Board RSS a označené fiktivní příklady. Obnova po pěti minutách." />
-    <Item label="Ceny" value={market} tone={demo.market === 'stale' ? 'bad' : demo.market === 'sample' ? 'warn' : 'ok'} hint={demo.market === 'sample' ? 'Ukázková historie vychází z veřejných svíčkových dat. Nejde o živý trh.' : 'Veřejné ceny obnovované po čtyřech sekundách. Při výpadku delším než 15 sekund se obchodování pozastaví.'} />
-    <Item label="Účet" value="DEMO" hint="10 000 virtuálních USDT. Obnovení stránky účet smaže." />
+    <Item label="Ceny" value={market} tone={demo.market === 'stale' ? 'bad' : demo.market === 'sample' ? 'warn' : 'ok'} hint="Simulované ceny a svíčky pro demonstraci akciového terminálu, nikoli živé burzovní kotace." />
+    <Item label="Účet" value="DEMO" hint="10 000 virtuálních USD. Obnovení stránky účet smaže." />
     <Item label="Příkazy" value="lokální" hint="Žádné obchodní příkazy neopustí prohlížeč." />
     <span className="sb-spacer" />
     <button className="demo-source-button" onClick={() => useUi.getState().setSettingsOpen(true)}>Demo účet</button>

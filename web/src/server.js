@@ -6,7 +6,7 @@ import { MARKETS, INTERVAL_SECONDS, samplePrice, sampleBars, scenario, parseNews
 const account = new PaperAccount();
 const listeners = new Set();
 const bars = new Map();
-let charts = [], running = false, generation = 0, controller, priceTimer, newsTimer, freshnessTimer;
+let charts = [], running = false, generation = 0, controller, priceTimer, newsTimer;
 let scenarioIndex = 0;
 const emit = (m) => { for (const fn of listeners) fn(m); };
 const patchDemo = (patch) => useData.setState((s) => ({ demo: { ...s.demo, ...patch } }));
@@ -47,61 +47,29 @@ export function connect() {
   const gen = ++generation;
   controller = new AbortController();
   const signal = controller.signal;
-  const sample = new URLSearchParams(location.search).get('market') === 'sample';
-  patchDemo({ market: sample ? 'sample' : 'loading', news: 'loading', pricesAt: null });
-  useData.setState({ settings: { mode: 'paper', leverage: 5, maxOrderUsd: MAX_ORDER_USD, canTrade: false, sizes: [100, 250, 500, 1000] },
-    markets: MARKETS, marketsBySymbol: Object.fromEntries(MARKETS.map((m) => [m.symbol, m])) });
-  const initial = Object.fromEntries(MARKETS.map((m) => [m.symbol, [samplePrice(m.symbol), 0]]));
-  setPrices(initial);
-  useData.setState({ news: Array.from({ length: 3 }, (_, i) => scenario(i, initial)) });
-  const tick = async () => {
-    try {
-      if (sample || useData.getState().demo.market === 'sample') {
-        setPrices(Object.fromEntries(MARKETS.map((m) => [m.symbol, [samplePrice(m.symbol), 0]])));
-        patchDemo({ market: 'sample', pricesAt: Date.now() });
-      } else {
-        const data = await (await get('/api/tickers', signal)).json();
-        if (gen !== generation) return;
-        if (!data.at || Math.abs(Date.now() - data.at) > 30_000 || MARKETS.some((m) => !Number.isFinite(data.prices?.[m.symbol]?.[0]) || data.prices[m.symbol][0] <= 0)) throw new Error('Ceny nejsou čerstvé.');
-        if (useData.getState().demo.market === 'loading') {
-          useData.setState((s) => ({ news: s.news.map((n) => ({ ...n, prices: Object.fromEntries(n.symbols.map((symbol) => [symbol, data.prices[symbol]?.[0]])) })) }));
-        }
-        setPrices(data.prices);
-        patchDemo({ market: 'public', pricesAt: Date.now() });
-      }
-      useData.setState((s) => ({ connected: true, settings: { ...s.settings, canTrade: true } }));
-    } catch {
-      if (signal.aborted || gen !== generation) return;
-      if (useData.getState().demo.market === 'loading') {
-        patchDemo({ market: 'sample', pricesAt: Date.now() });
-        useData.setState((s) => ({ connected: true, settings: { ...s.settings, canTrade: true } }));
-        toast.info('Veřejné ceny nejsou dostupné. Demo používá označené simulované ceny.');
-      } else if (Date.now() - useData.getState().demo.pricesAt > 15_000) {
-        patchDemo({ market: 'stale' });
-        useData.setState((s) => ({ settings: { ...s.settings, canTrade: false } }));
-      }
-    } finally { if (running && gen === generation) priceTimer = setTimeout(tick, useData.getState().demo.market === 'sample' ? 1000 : 4000); }
+  patchDemo({ market: 'sample', news: 'loading', pricesAt: Date.now() });
+  useData.setState({ settings: { mode: 'paper', leverage: 1, maxOrderUsd: MAX_ORDER_USD, canTrade: true, sizes: [100,250,500,1000] }, markets: MARKETS, marketsBySymbol: Object.fromEntries(MARKETS.map((m) => [m.symbol,m])), connected: true });
+  const tick = () => {
+    if (gen !== generation) return;
+    setPrices(Object.fromEntries(MARKETS.map((m) => [m.symbol,[samplePrice(m.symbol),0]])));
+    patchDemo({ pricesAt: Date.now() });
   };
+  tick();
+  useData.setState({ news: Array.from({length:3},(_,i) => scenario(i,useData.getState().prices)) });
+  priceTimer = setInterval(tick,1000);
   const news = async () => {
     try {
-      const xml = await (await get('/api/news', signal)).text();
+      const xml = await (await get('/api/news',signal)).text();
       if (gen !== generation) return;
-      const items = parseNews(xml, useData.getState().prices);
-      if (!items.length) throw new Error('Prázdný feed');
-      useData.setState((s) => ({ news: [...s.news.filter((n) => n.id.startsWith('scenario-')), ...items] }));
-      patchDemo({ news: 'public', newsAt: Date.now() });
-    } catch { if (!signal.aborted && gen === generation) patchDemo({ news: 'unavailable' }); }
-    finally { if (running && gen === generation) newsTimer = setTimeout(news, 300_000); }
+      const items = parseNews(xml,useData.getState().prices);
+      if (!items.length) throw new Error('Empty feed');
+      useData.setState((s) => ({news:[...s.news.filter((n) => n.id.startsWith('scenario-')),...items]}));
+      patchDemo({news:'public',newsAt:Date.now()});
+    } catch { if (!signal.aborted && gen === generation) patchDemo({news:'unavailable'}); }
+    finally { if (running && gen === generation) newsTimer = setTimeout(news,300000); }
   };
-  freshnessTimer = setInterval(() => {
-    const s = useData.getState();
-    if (s.demo.market === 'public' && Date.now() - s.demo.pricesAt > 15000) {
-      patchDemo({ market: 'stale' });
-      useData.setState((s) => ({ settings: { ...s.settings, canTrade: false } }));
-    }
-  }, 1000);
-  tick(); news();
-  return () => { running = false; generation++; controller.abort(); clearTimeout(priceTimer); clearTimeout(newsTimer); clearInterval(freshnessTimer); };
+  news();
+  return () => {running=false;generation++;controller.abort();clearInterval(priceTimer);clearTimeout(newsTimer);};
 }
 function mutate(action, message = 'Virtuální příkaz proveden.') {
   try {
@@ -121,12 +89,7 @@ export function send(msg) {
 export function subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 export async function loadHistory(symbol, interval, signal) {
   if (!MARKETS.some((m) => m.symbol === symbol) || !INTERVAL_SECONDS[interval]) throw new Error('Nepodporovaný pár nebo interval.');
-  // Wait for the initial source choice, so generated history is never mixed with public prices.
-  while (useData.getState().demo.market === 'loading') {
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
-  }
-  const data = useData.getState().demo.market === 'sample' ? await sampleBars(symbol, interval) : await (await get(`/api/kline?symbol=${symbol}&interval=${interval}`, signal)).json();
+  const data = await sampleBars(symbol, interval);
   if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
   const last = data.at(-1);
   if (last) bars.set(`${symbol}:${interval}`, last);
@@ -143,9 +106,8 @@ export function resetDemo() {
   account.reset();
   account.updatePrices(Object.fromEntries(Object.entries(prices).map(([k, v]) => [k, v[0]])));
   sync();
-  toast.success('Nový virtuální účet: 10 000 USDT.');
+  toast.success('Nový virtuální účet: 10 000 USD.');
 }
-export function switchMarket(mode) { location.assign(`?market=${mode === 'sample' ? 'sample' : 'public'}`); }
 export const order = (symbol, side, usd = useUi.getState().size) => mutate(() => account.order(symbol, side, usd));
 export const closePosition = (symbol, pct = 100) => mutate(() => account.close(symbol, pct));
 export const setTpSl = (symbol, patch) => mutate(() => account.tpsl(symbol, patch));

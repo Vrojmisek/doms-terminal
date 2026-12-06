@@ -14,6 +14,7 @@ import { StatusBar } from './components/StatusBar.jsx';
 import { SettingsDialog } from './components/SettingsDialog.jsx';
 import { PnlDashboard } from './components/PnlDashboard.jsx';
 import { MobileApp } from './components/MobileApp.jsx';
+import { WelcomeDialog } from './components/WelcomeDialog.jsx';
 
 const MOBILE_QUERY = '(max-width: 820px)';
 
@@ -53,6 +54,7 @@ function useChartSubscriptions(mobile) {
 function useShortcuts() {
   useEffect(() => {
     const onKey = (e) => {
+      if (useUi.getState().welcomeOpen) return;
       const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
       if (e.key === ',' && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
@@ -125,6 +127,7 @@ function Terminal() {
       </div>
       )}
       <>
+        <WelcomeDialog />
         <CoinPicker />
         <SettingsDialog />
         <PnlDashboard />

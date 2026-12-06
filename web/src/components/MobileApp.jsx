@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { CandlestickChart, Newspaper, Settings, Wallet } from 'lucide-react';
 import { sizesFor, useData, useUi } from '../store.js';
 import { fmtSize, fmtUsd } from '../format.js';
+import { HelpButton } from './WelcomeDialog.jsx';
 import { NewsFeed } from './NewsFeed.jsx';
 import { ChartPane } from './ChartGrid.jsx';
 import { AccountPanel } from './AccountPanel.jsx';
@@ -20,17 +21,18 @@ function MobileTop() {
   const tone = !connected ? 'bad' : rtt == null || rtt < 150 ? 'ok' : rtt < 400 ? 'warn' : 'bad';
   return (
     <header className="m-top">
-      <span className={`env env-${settings.mode}`}>{'DEMO'}</span>
+      <span className={`env demo-badge env-${settings.mode}`}>{'DEMO'}</span>
       <span className="m-equity">
         <small>Equity</small>
         <b>{fmtUsd(wallet?.equity)}</b>
       </span>
       <span className="m-spacer" />
-      <span className={`m-conn ${tone}`}>
+      <span className={`m-conn ${tone}`} title="Lokální simulátor akcií">
         <i />
-        {connected ? 'simulátor' : 'načítám'}
+        <span>{connected ? 'simulátor' : 'načítám'}</span>
       </span>
       <b className="m-clock">{now.toLocaleTimeString('cs-CZ', { hour12: false })}</b>
+      <HelpButton />
       <button className="icon-button" aria-label="Nastavení" onClick={() => useUi.getState().setSettingsOpen(true)}>
         <Settings size={18} />
       </button>
@@ -41,7 +43,7 @@ function MobileTop() {
 /** Size used by the chart's Long/Short buttons. */
 function MobileSizes({ symbol }) {
   const quickSizes = useUi((s) => s.quickSizes);
-  const shown = useUi((s) => sizesFor(s, symbol)); // BTC shows its own amounts in the same slots
+  const shown = useUi((s) => sizesFor(s, symbol));
   const size = useUi((s) => s.size);
   const setSize = useUi((s) => s.setSize);
   return (
@@ -64,7 +66,7 @@ export function MobileApp() {
   const seenNews = useRef(newsCount);
   const [unseen, setUnseen] = useState(0);
 
-  // Tapping a coin in a headline jumps to its chart.
+  // Tapping a stock in a headline jumps to its chart.
   const firstSymbol = useRef(true);
   useEffect(() => {
     if (firstSymbol.current) {

@@ -1,31 +1,28 @@
 # Public demo security model
 
-The main boundary is structural: this public edition has no private exchange adapter, account authentication, paid news feed, SSH process or connection to the owner's terminal. Hiding buttons or relying on a `demo` environment variable is not the security boundary.
+This public edition contains no private exchange adapter, account authentication, paid news feed, SSH process or connection to the owner's terminal. The boundary is structural, not a hidden button or environment setting.
 
 ## Data flow
 
-Browser order → local PaperAccount → local positions and wallet. **No order request is sent over the network.** Each page instance owns its account. Visitors cannot mutate another visitor's account through this application.
+Browser order → local PaperAccount → positions and wallet in this tab's memory. **No order request is sent over the network.** Each page instance owns an independent account; one visitor cannot change another visitor's account through this app. Reloading clears it.
 
-Browser data GET → same-origin Worker → fixed public data URL. The complete allowlist is:
+Equity prices and candles are fictional and generated locally. The read-only API also exposes the generator for local/hosting checks:
 
-- `/api/tickers` → public linear market tickers, filtered to eight supported symbols.
-- `/api/kline?symbol=…&interval=…` → public candle history with allowlisted symbols and intervals, fixed limit 240.
-- `/api/news` → one fixed Federal Reserve Board RSS feed.
+- GET `/api/tickers` → generated prices for eight demo stocks, marked `simulated-equities`.
+- GET `/api/kline?symbol=…&interval=…` → 240 generated candles, allowlisted stocks and intervals.
+- GET `/api/news` → one fixed Federal Reserve Board RSS feed.
 
-Every other API path, arbitrary URL parameter and non-GET method is rejected before fetching upstream. Incoming headers, cookies, body and environment variables are never forwarded. Redirects are rejected. Upstream requests are bounded by time and response size. RSS does not insert HTML and only allows HTTPS source links on the Board's domain.
+Every other API path, arbitrary URL parameter and non-GET method is rejected before any external request. Only RSS contacts an upstream service. Incoming headers, cookies, body and environment variables are never forwarded. Redirects are rejected; response size and request time are bounded. RSS does not insert HTML and only allows HTTPS source links on the Board's domain.
 
-Static production responses restrict scripts, fonts and network connections to the same origin. CSP blocks framing and object embeds. Inline styles are allowed for the existing chart, Radix and resize components; inline scripts are not allowed. The code bundles fonts and libraries locally. No third-party analytics, avatars, remote scripts or embedded exchange panels are used. “O demu” and the desktop footer contain attribution links, which load only if followed.
+Production response headers restrict scripts, fonts and network connections to the same origin. CSP blocks framing and object embeds. Inline styles support the existing chart, Radix and resize components; inline scripts are blocked. Fonts and libraries are bundled locally. No remote scripts, analytics or embedded exchange panels are included.
 
-## Operational limits
+## Limits and publishing
 
-- The virtual account is intentionally editable by someone with their own browser developer tools. It has no financial value, trust ranking or shared leaderboard.
-- State resets on reload; no account persistence, wallet connection, deposits or withdrawals exist.
-- Stale public prices disable trading after 15 seconds; background timer throttling can delay the visible status, while an action also checks quote age before execution.
-- Local storage can contain UI choices and chart annotations. Clear site data to remove them.
-- Hosting and data providers can log normal service requests. This project has no application analytics or trade upload.
-- Publication checks and isolated browser tests are not a penetration test. Hosting configuration, limits, HTTPS, domain and production behaviour must be checked after deployment.
-- Do not add a generic proxy, credential input, real trading SDK, private backend URL or secrets to this project. Those would change its security model and require a new review.
+- This virtual account has no financial value. Visitors can edit their own local simulation with developer tools.
+- No registration, wallet connection, deposits, withdrawals or credential input exists. UI preferences and annotations may be stored locally; clear site data to remove them.
+- The model checks local quote age before a trade. Browser background throttling can delay stops and alerts.
+- Hosting and the RSS provider may log ordinary service requests. Trades are not uploaded.
+- Allowlist scans and browser tests do not constitute a penetration test or external certification.
+- Do not add a generic proxy, real trading SDK, private backend URL or secrets without reviewing this boundary again.
 
-## Publishing
-
-Use the explicit allowlist in `scripts/public-files.mjs` via `npm run package:public`. Publish this public folder only. Never publish the original private application directory or desktop runtime. No rotation of existing keys is required by this preparation alone: it did not read or publish them. If a separate leak is discovered, revoke affected credentials through the provider.
+Publish only the explicit allowlist in `scripts/public-files.mjs` using `npm run package:public`. Never publish the original private application folder or desktop runtime. This preparation did not read or distribute existing private keys. If an unrelated leak is discovered, revoke affected credentials with the provider.

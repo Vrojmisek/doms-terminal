@@ -1,7 +1,31 @@
 /* Original terminal layout, typography and theme tokens; demo controls stay in Settings. */
-.brand .env { margin-inline-start: 10px; font-size: 10px; vertical-align: middle; }
+.brand .env.demo-badge, .m-top .env.demo-badge, .welcome-heading .demo-badge { display: inline-flex; align-items: center; padding: 5px 9px; border-radius: 5px; background: var(--accent); color: #181818; font: 800 15px/1.1 var(--sans); letter-spacing: .04em; }
+.brand .env.demo-badge { margin-inline-start: 10px; vertical-align: middle; }
 .set-row .demo-account-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .demo-account-note { color: var(--muted); font-size: 12px; line-height: 1.65; }
 .demo-account-note a { color: var(--text); text-underline-offset: 3px; }
 .statusbar .demo-source-button { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
 .demo-source-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.welcome-dialog { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(760px, calc(100vw - 28px)); max-height: calc(100dvh - 40px); z-index: 100; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--text); box-shadow: 0 18px 70px #0008; }
+.welcome-heading { display: flex; gap: 12px; align-items: center; padding: 22px 24px 16px; flex-shrink: 0; }
+.welcome-heading h2 { font-size: 25px; line-height: 1.2; margin: 0; flex: 1; letter-spacing: -.025em; }
+.welcome-body { padding: 0 24px 20px; overflow-y: auto; font-size: 14px; line-height: 1.7; }
+.welcome-body p { margin: 0 0 14px; }
+.welcome-body .welcome-lead { font-size: 16px; line-height: 1.6; }
+.welcome-body h2 { font-size: 17px; margin: 24px 0 10px; }
+.welcome-account { padding-block: 12px; border-block: 1px solid var(--line); color: var(--muted); }
+.welcome-account strong { color: var(--accent); }
+.welcome-steps { padding-left: 22px; margin: 0; }
+.welcome-steps li { padding-left: 5px; margin: 0 0 10px; }
+.welcome-body details { margin-top: 20px; }
+.welcome-body summary { cursor: pointer; font-weight: 600; }
+.welcome-body details p { margin-top: 10px; color: var(--muted); }
+.welcome-footer { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 24px; border-top: 1px solid var(--line); flex-shrink: 0; }
+.welcome-footer a { color: var(--muted); text-underline-offset: 3px; font-size: 13px; }
+.welcome-start { display: inline-flex; gap: 12px; align-items: center; justify-content: center; min-height: 44px; padding: 10px 18px; border: 0; border-radius: 6px; background: var(--accent); color: #181818; font: 700 14px/1.3 var(--sans); cursor: pointer; }
+.welcome-start:hover { filter: brightness(1.08); }
+.welcome-start:focus-visible, .welcome-body summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.m-top .icon-button { flex: 0 0 40px; width: 40px; height: 40px; }
+@media (max-width: 600px) { .m-top { gap: 6px; } .m-clock { display: none; } .welcome-heading .icon-button { flex: 0 0 40px; width: 40px; height: 40px; } }
+@media (max-width: 420px) { .m-conn > span { display: none; } }
+@media (max-width: 600px) { .welcome-heading { flex-wrap: wrap; padding: 18px 16px 14px; gap: 8px; } .welcome-heading h2 { font-size: 21px; } .welcome-body { padding-inline: 16px; font-size: 16px; } .welcome-footer { padding: 12px 16px; flex-wrap: wrap; } .welcome-start { flex: 1; } .m-top .env.demo-badge { font-size: 13px; } }

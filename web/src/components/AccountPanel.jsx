@@ -36,13 +36,13 @@ function PositionsTab() {
     <table className="table">
       <thead>
         <tr>
-          <th>Coin</th>
+          <th>Akcie</th>
           <th>Směr</th>
           <th className="num">Velikost</th>
           <th className="num">Hodnota</th>
           <th className="num">Vstup</th>
           <th className="num">Cena</th>
-          <th className="num">Likvidace</th>
+          <th className="num">Modelový limit</th>
           <th className="num">PnL</th>
           <th className="num">ROE</th>
           <th className="num">TP / SL</th>
@@ -105,7 +105,7 @@ function OrdersTab() {
     <table className="table">
       <thead>
         <tr>
-          <th>Coin</th>
+          <th>Akcie</th>
           <th>Směr</th>
           <th>Typ</th>
           <th className="num">Cena</th>
@@ -155,7 +155,7 @@ function HistoryTab() {
       <thead>
         <tr>
           <th>Uzavřeno</th>
-          <th>Coin</th>
+          <th>Akcie</th>
           <th>Směr</th>
           <th className="num">Množství</th>
           <th className="num">Vstup</th>
@@ -198,7 +198,7 @@ function AlertsTab() {
     <table className="table">
       <thead>
         <tr>
-          <th>Coin</th>
+          <th>Akcie</th>
           <th>Podmínka</th>
           <th className="num">Cena teď</th>
           <th className="num">Vzdálenost</th>

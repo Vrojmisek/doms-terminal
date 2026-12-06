@@ -5,7 +5,7 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 export const useData = create(() => ({
   connected: false,
   status: {},
-  settings: { mode: 'paper', sizes: [100, 250, 500, 1000], leverage: 5, maxOrderUsd: 20000, canTrade: false },
+  settings: { mode: 'paper', sizes: [100, 250, 500, 1000], leverage: 1, maxOrderUsd: 20000, canTrade: false },
   demo: { market: 'loading', news: 'loading', pricesAt: null },
   markets: [],
   marketsBySymbol: {},
@@ -25,10 +25,10 @@ export const useData = create(() => ({
 export const LAYOUTS = { 1: 1, '2h': 2, '2v': 2, 4: 4 };
 
 const DEFAULT_CHARTS = [
-  { symbol: 'BTCUSDT', interval: '1' },
-  { symbol: 'ETHUSDT', interval: '1' },
-  { symbol: 'SOLUSDT', interval: '5' },
-  { symbol: 'XRPUSDT', interval: '5' },
+  { symbol: 'AAPL', interval: '1' },
+  { symbol: 'MSFT', interval: '1' },
+  { symbol: 'NVDA', interval: '5' },
+  { symbol: 'AMZN', interval: '5' },
 ];
 
 const safeStorage = createJSONStorage(() => {
@@ -50,15 +50,16 @@ export const useUi = create(
       theme: 'graphite',
       size: 250,
       quickSizes: [100, 250, 500, 1000], // the four Long/Short amounts on every news coin
-      btcSizes: [100, 250, 500, 1000],
       newsScale: 1, // news text size multiplier
       tradeScale: 1, // coin rows and Long/Short buttons size multiplier
       showAvatars: true,
       showNewsBody: true,
       settingsOpen: false,
+      welcomeOpen: true,
+      setWelcomeOpen: (welcomeOpen) => set({ welcomeOpen }),
       pnlOpen: false, // big PnL window
-      volume: 'area', // chart volume: 'off' | 'bars' | 'area'
-      volSource: 'bybit',
+      volume: 'bars', // chart volume: 'off' | 'bars' | 'area'
+      volSource: 'simulated',
       sound: false,
       clearedAt: 0, // news received at or before this (server time) are hidden – "clean desk"
       orderType: 'Market', // Paper demo fills immediately at the displayed price.
@@ -70,7 +71,7 @@ export const useUi = create(
       updateLevel: (id, patch) => set((s) => ({ levels: s.levels.map((l) => l.id === id ? { ...l, ...patch } : l) })),
       removeLevel: (id) => set((s) => ({ levels: s.levels.filter((l) => l.id !== id) })),
       active: 0,
-      favorites: ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'],
+      favorites: ['AAPL', 'MSFT', 'NVDA'],
       recent: [],
       picker: null, // chart index the coin picker is choosing for, or null
       accountTab: 'positions',
@@ -83,7 +84,6 @@ export const useUi = create(
           // keep the chart buttons on the same slot when its amount is edited
           size: s.size === s.quickSizes[index] ? value : s.size,
         })),
-      setBtcSize: (index, value) => set((s) => ({ btcSizes: s.btcSizes.map((v, i) => (i === index ? value : v)) })),
       setSound: (sound) => set({ sound }),
       setPref: (patch) => set(patch),
       setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
@@ -111,7 +111,7 @@ export const useUi = create(
       closePicker: () => set({ picker: null }),
     }),
     {
-      name: 'doms-public-ui',
+      name: 'doms-equity-demo-ui',
       storage: safeStorage,
       version: 1,
       // v0 had the Midnight and OLED themes, which no longer exist.
@@ -137,10 +137,8 @@ export const useUi = create(
         clearedAt,
         volume,
         volSource,
-        btcSizes,
       }) => ({
         levels,
-        btcSizes,
         volume,
         volSource,
         orderType,
@@ -165,5 +163,5 @@ export const useUi = create(
   ),
 );
 
-/** The four quick amounts for a coin: BTC/USDT has its own, every other coin shares one set. */
-export const sizesFor = (state, symbol) => (symbol === 'BTCUSDT' ? state.btcSizes : state.quickSizes);
+/** Shared quick order amounts for all demo equities. */
+export const sizesFor = (state) => state.quickSizes;

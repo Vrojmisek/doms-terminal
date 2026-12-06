@@ -1,51 +1,50 @@
-import quotes from './sample-quotes.json' with { type: 'json' };
-
+// Fictional equity prices for a public software demo, never exchange quotations.
 export const MARKETS = [
-  ['BTC', 95000, '0.1', '0.001'], ['ETH', 3200, '0.01', '0.01'], ['SOL', 180, '0.01', '0.1'],
-  ['XRP', 2.4, '0.0001', '1'], ['DOGE', 0.3, '0.00001', '1'], ['AVAX', 35, '0.001', '0.1'],
-  ['LINK', 20, '0.001', '0.1'], ['SUI', 3.5, '0.0001', '1'],
-].map(([base, sample, tickSize]) => ({ symbol: base + 'USDT', base, quote: 'USDT', sample: quotes[base + 'USDT'] || sample, tickSize, qtyStep: '0.00000001', minQty: '0.00000001', minNotional: 1, symbolType: 'crypto' }));
-
+  ['AAPL', 'Apple', 225], ['MSFT', 'Microsoft', 420], ['NVDA', 'NVIDIA', 140],
+  ['AMZN', 'Amazon', 210], ['GOOGL', 'Alphabet', 190], ['META', 'Meta', 610],
+  ['TSLA', 'Tesla', 260], ['IBM', 'IBM', 245],
+].map(([symbol, name, sample]) => ({ symbol, base: symbol, name, quote: 'USD', sample, tickSize: '0.01', qtyStep: '0.00000001', minQty: '0.00000001', minNotional: 1, symbolType: 'equity' }));
 export const INTERVAL_SECONDS = { 1: 60, 5: 300, 15: 900, 60: 3600, 240: 14400, D: 86400 };
-
-// Small deterministic continuation of a captured public quote, only in labelled sample mode.
+function noise(bucket, seed) {
+  let x = (bucket ^ seed) >>> 0;
+  x = Math.imul(x ^ (x >>> 16), 0x45d9f3b);
+  x = Math.imul(x ^ (x >>> 16), 0x45d9f3b);
+  return ((x ^ (x >>> 16)) >>> 0) / 4294967295 - 0.5;
+}
+function smooth(t, scale, seed) {
+  const bucket = Math.floor(t / scale), f = t / scale - bucket;
+  const blend = f * f * (3 - 2 * f);
+  return noise(bucket, seed) * (1 - blend) + noise(bucket + 1, seed) * blend;
+}
 export function samplePrice(symbol, at = Date.now()) {
-  const index = MARKETS.findIndex((m) => m.symbol === symbol);
-  if (index < 0) throw new Error('Neznámý ukázkový pár.');
-  let seed = (Math.floor(at / 5000) ^ ((index + 1) * 2654435761)) >>> 0;
-  seed = Math.imul(seed ^ (seed >>> 16), 0x45d9f3b);
-  seed = Math.imul(seed ^ (seed >>> 16), 0x45d9f3b);
-  const noise = ((seed ^ (seed >>> 16)) >>> 0) / 4294967295 - 0.5;
-  return MARKETS[index].sample * (1 + noise * 0.0003);
+  const i = MARKETS.findIndex((m) => m.symbol === symbol);
+  if (i < 0) throw new Error('Neznámá akcie.');
+  const t = at / 1000, seed = (i + 1) * 73471;
+  return MARKETS[i].sample * (1 + smooth(t, 5400, seed) * .025 + smooth(t, 900, seed + 3) * .012 + smooth(t, 90, seed + 7) * .003);
 }
-
 export async function sampleBars(symbol, interval, at = Date.now()) {
-  const { default: snapshot } = await import('./history.json', { with: { type: 'json' } });
   const step = INTERVAL_SECONDS[interval];
-  if (!step) throw new Error('Nepodporovaný interval.');
+  if (!step || !MARKETS.some((m) => m.symbol === symbol)) throw new Error('Nepodporovaná akcie nebo interval.');
   const end = Math.floor(at / 1000 / step) * step;
-  const recorded = snapshot.bars[`${symbol}:${interval}`];
-  if (!recorded?.length) throw new Error('Ukázková historie není dostupná.');
-  // Keep the real OHLC shapes. Rebase sample timestamps to the current viewport.
-  return recorded.map((bar, i) => ({ ...bar, time: end - (recorded.length - 1 - i) * step }));
+  return Array.from({ length: 240 }, (_, i) => {
+    const time = end - (239 - i) * step, stop = Math.min(at, (time + step) * 1000);
+    const open = samplePrice(symbol, time * 1000), close = samplePrice(symbol, stop);
+    const probes = [open, close, ...[.2, .4, .6, .8].map((f) => samplePrice(symbol, time * 1000 + (stop - time * 1000) * f))];
+    const wick = .0002 + Math.abs(noise(time, symbol.charCodeAt(0))) * .0012;
+    return { time, open, close, high: Math.max(...probes) * (1 + wick), low: Math.min(...probes) * (1 - wick), volume: 10000 + Math.abs(noise(time, 91)) * 120000 };
+  });
 }
-
 const SCENARIOS = [
-  ['$BTC', 'Ukázkový scénář: $BTC reaguje na fiktivní oznámení o adopci.', 'Vyber BTC, otevři Long nebo Short a sleduj virtuální PnL. Toto není skutečná zpráva.'],
-  ['$ETH', 'Ukázkový scénář: komunita $ETH očekává fiktivní aktualizaci sítě.', 'Vyzkoušej obchod za 250 USDT. Pravým tlačítkem v grafu můžeš nastavit virtuální stop loss.'],
-  ['$SOL', 'Ukázkový scénář: $SOL se objevuje ve fiktivní burzovní zprávě.', 'Po otevření pozice zkus zavřít 50 % a podívat se na historii obchodů.'],
-  ['$DOGE', 'Ukázkový scénář: $DOGE a fiktivní zvýšení tržní aktivity.', 'Částky, poplatky i výsledky v tomto demu jsou simulované. Žádný příkaz neopustí prohlížeč.'],
+  ['AAPL', 'Apple: ukázkový scénář před výsledkovou sezónou', 'Fiktivní příklad firemní zprávy. Vyzkoušej nákup AAPL a sleduj virtuální pozici.'],
+  ['MSFT', 'Microsoft: ukázková zpráva o cloudových službách', 'Fiktivní příklad pro práci s MSFT, cenovým grafem a stop lossem.'],
+  ['NVDA', 'NVIDIA: ukázkový scénář z technologického sektoru', 'Fiktivní příklad firemní zprávy pro NVDA. Část pozice můžeš uzavřít a zkontrolovat historii.'],
+  ['AMZN', 'Amazon: ukázka oznámení z maloobchodního sektoru', 'Fiktivní scénář pro AMZN. Ceny i obchodní výsledky v demu jsou simulované.'],
 ];
-
 export function scenario(index, prices) {
-  const [tag, title, body] = SCENARIOS[index % SCENARIOS.length];
-  const symbol = tag.slice(1) + 'USDT';
-  const time = Date.now() - index * 60_000;
-  return { id: 'scenario-' + crypto.randomUUID(), time, receivedAt: time, title, body,
-    source: 'UKÁZKA · FIKTIVNÍ', symbols: [symbol], highlights: [[tag, symbol]],
-    prices: { [symbol]: prices[symbol]?.[0] } };
+  const [symbol, title, body] = SCENARIOS[index % SCENARIOS.length];
+  const time = Date.now() - index * 60000;
+  return { id: 'scenario-' + crypto.randomUUID(), time, receivedAt: time, title, body, source: 'UKÁZKA · FIKTIVNÍ', symbols: [symbol], highlights: [], prices: { [symbol]: prices[symbol]?.[0] } };
 }
-
 export function parseNews(xml, prices) {
   if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error('Nepodporovaný RSS formát.');
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
@@ -54,12 +53,8 @@ export function parseNews(xml, prices) {
     const title = node.querySelector('title')?.textContent?.trim().slice(0, 500);
     const link = node.querySelector('link')?.textContent?.trim();
     const time = Date.parse(node.querySelector('pubDate')?.textContent);
-    let url;
-    try { url = new URL(link); } catch { return []; }
+    let url; try { url = new URL(link); } catch { return []; }
     if (!title || !Number.isFinite(time) || url.protocol !== 'https:' || url.hostname !== 'www.federalreserve.gov' || url.username || url.password) return [];
-    return [{ id: 'fed-' + link, title, link, time, receivedAt: time,
-      body: 'Makrozpráva Federal Reserve Board. BTC a ETH jsou ukázkové páry pro reakci na makro, nikoli zmínky ze zdroje.',
-      source: 'Federal Reserve Board · RSS', symbols: ['BTCUSDT', 'ETHUSDT'], highlights: [],
-      prices: { BTCUSDT: prices.BTCUSDT?.[0], ETHUSDT: prices.ETHUSDT?.[0] } }];
+    return [{ id: 'fed-' + link, title, link, time, receivedAt: time, body: 'Skutečná makrozpráva Federal Reserve Board. AAPL a MSFT jsou zde ukázkové nástroje, nikoli akcie zmíněné ve zdroji.', source: 'Federal Reserve Board · RSS', symbols: ['AAPL', 'MSFT'], highlights: [], prices: { AAPL: prices.AAPL?.[0], MSFT: prices.MSFT?.[0] } }];
   });
 }

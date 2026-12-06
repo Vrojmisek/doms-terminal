@@ -43,7 +43,7 @@ const Row = React.memo(function Row({ market, index, selected, favorite, price, 
       </span>
       <span className="picker-name">
         <b>{market.base}</b>
-        <small>USDT perp</small>
+        <small>{market.name} · USD</small>
       </span>
       <span className="picker-price">{fmtPrice(price)}</span>
       <span className={`picker-change ${dir}`}>{fmtPct(change)}</span>
@@ -97,7 +97,7 @@ export function CoinPicker() {
     recent.forEach((s) => push(s, 'Naposledy'));
     for (const m of markets) {
       if (out.length >= MAX_ROWS) break;
-      push(m.symbol, 'Nejobchodovanější');
+      push(m.symbol, 'Akcie');
     }
     return out;
   }, [markets, favorites, recent, deferred]);
@@ -136,7 +136,7 @@ export function CoinPicker() {
       <Dialog.Portal>
         <Dialog.Overlay className="picker-overlay" />
         <Dialog.Content className="picker-content picker" aria-describedby={undefined} onKeyDown={onKeyDown}>
-          <Dialog.Title className="sr-only">Vybrat coin</Dialog.Title>
+          <Dialog.Title className="sr-only">Vybrat akcii</Dialog.Title>
           <div className="picker-search">
             <Search size={20} />
             <input

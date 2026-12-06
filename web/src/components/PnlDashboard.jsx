@@ -402,7 +402,7 @@ function TradeList({ trades, maxAbs }) {
           <thead>
             <tr>
               <th>Zavřeno</th>
-              <th>Coin</th>
+              <th>Akcie</th>
               <th>Směr</th>
               <th className="num">Vstup → Výstup</th>
               <th className="num">Pohyb</th>

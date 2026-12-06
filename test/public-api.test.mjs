@@ -12,21 +12,32 @@ test('public API rejects trading, authentication, arbitrary proxies and every wr
   assert.equal(calls, 0);
 });
 
-test('data access constructs a fixed GET and never forwards visitor credentials', async () => {
-  const calls = [];
-  const { SYMBOLS } = await import('../worker/public-api.mjs');
-  const r = await handlePublicApi(new Request('https://demo.test/api/tickers', { headers: { Cookie: 'private=visitor', Authorization: 'secret-marker' } }), async (url, options) => {
-    calls.push({ url, options });
-    return Response.json({ retCode: 0, time: Date.now(), result: { list: [...SYMBOLS.map((symbol) => ({ symbol, lastPrice: '100', price24hPcnt: '.1' })), { symbol: 'OTHERUSDT', lastPrice: '5' }] } });
+test('equity quotes and candles are explicitly simulated and never contact an exchange', async () => {
+  let calls = 0;
+  const upstream = async () => { calls++; throw new Error('No external market source'); };
+  const r = await handlePublicApi(new Request('https://demo.test/api/tickers'), upstream);
+  assert.equal(r.status, 200);
+  const data = await r.json();
+  assert.equal(data.mode, 'simulated-equities');
+  assert.deepEqual(Object.keys(data.prices), ['AAPL','MSFT','NVDA','AMZN','GOOGL','META','TSLA','IBM']);
+  const bars = await handlePublicApi(new Request('https://demo.test/api/kline?symbol=AAPL&interval=1'), upstream);
+  assert.equal((await bars.json()).length, 240);
+  const crypto = await handlePublicApi(new Request('https://demo.test/api/kline?symbol=BTCUSDT&interval=1'), upstream);
+  assert.equal(crypto.status, 404);
+  assert.equal(calls, 0);
+});
+
+test('RSS request uses a fixed URL and strips incoming credentials', async () => {
+  let options;
+  const r = await handlePublicApi(new Request('https://demo.test/api/news', {headers:{Authorization:'secret-marker',Cookie:'visitor=1'}}), async (url, opts) => {
+    assert.equal(url, 'https://www.federalreserve.gov/feeds/press_all.xml'); options = opts;
+    return new Response('<rss><channel/></rss>');
   });
   assert.equal(r.status, 200);
-  assert.equal(calls[0].url, 'https://api.bybit.com/v5/market/tickers?category=linear');
-  assert.equal(calls[0].options.method, 'GET');
-  assert.equal(calls[0].options.credentials, 'omit');
-  assert.equal(calls[0].options.redirect, 'manual');
-  assert.deepEqual(Object.keys(calls[0].options.headers), ['Accept']);
-  assert.equal(Object.keys((await r.json()).prices).length, 8);
-  assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal(options.credentials, 'omit');
+  assert.equal(options.method, 'GET');
+  assert.equal(options.redirect, 'manual');
+  assert.deepEqual(Object.keys(options.headers), ['Accept']);
 });
 
 test('upstream failures return a generic error, never private content', async () => {

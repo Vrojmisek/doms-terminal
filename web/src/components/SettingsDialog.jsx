@@ -5,7 +5,7 @@ import * as Slider from '@radix-ui/react-slider';
 import * as Switch from '@radix-ui/react-switch';
 import { AlertTriangle, CheckCircle2, Keyboard, Link2, Palette, SlidersHorizontal, X, XCircle } from 'lucide-react';
 import { useData, useUi } from '../store.js';
-import { send, resetDemo, switchMarket } from '../server.js';
+import { send, resetDemo } from '../server.js';
 import { QuickSizeInput, THEMES } from './TopBar.jsx';
 
 const STATUS_TEXT = {
@@ -61,17 +61,15 @@ function Toggle({ checked, onChange, label }) {
 }
 
 function AccountsTab() {
-  const demo = useData((s) => s.demo);
   const [reset, setReset] = React.useState(false);
   return <div className="set-section"><h3>Veřejné demo</h3><div className="set-card">
     <Row label="Účet">Oddělený virtuální účet v této kartě</Row>
-    <Row label="Výchozí kapitál">10 000 USDT · fiktivní peníze</Row>
+    <Row label="Výchozí kapitál">10 000 USD · fiktivní peníze</Row>
     <Row label="Příkazy">Pouze lokální simulace v prohlížeči</Row>
-    <Row label="Ceny">{demo.market === 'sample' ? 'Simulované' : demo.market === 'loading' ? 'Načítám veřejná data' : demo.market === 'stale' ? 'Zastaralé · obchodování pozastaveno' : 'Veřejná data Bybit'}</Row>
+    <Row label="Ceny">{'Simulované akciové ceny'}</Row>
     <Row label="Zprávy">RSS Federal Reserve Board a označené fiktivní scénáře</Row>
     <Row label="Ukládání">Pozice jen v paměti; preference vzhledu v prohlížeči</Row>
     <Row label="Demo účet"><div className="demo-account-actions"><button className="ghost-button" onClick={() => { if (reset) { resetDemo(); setReset(false); } else setReset(true); }}>{reset ? 'Potvrdit reset účtu' : 'Obnovit účet'}</button></div></Row>
-    <Row label="Zdroj cen"><button className="ghost-button" onClick={() => { if (window.confirm('Změna cenového zdroje obnoví stránku a smaže virtuální účet. Pokračovat?')) switchMarket(demo.market === 'sample' ? 'public' : 'sample'); }}>{demo.market === 'sample' ? 'Zkusit veřejné ceny' : 'Použít ukázková data'}</button></Row>
   </div><p className="demo-account-note">Grafy: <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer">TradingView Lightweight Charts™</a>, Copyright (с) 2024 TradingView, Inc. <a href={import.meta.env.BASE_URL + "licenses/THIRD_PARTY_NOTICES.txt"} target="_blank" rel="noreferrer">Licence knihoven</a>.</p><p className="set-note">Každý návštěvník začíná s vlastním účtem. Obnovení stránky smaže virtuální obchody a historii. Není zde připojený obchodní účet ani možnost vložit klíče.</p></div>;
 }
 
@@ -112,7 +110,6 @@ function SlippageInput({ value, onChange }) {
 function TradingTab() {
   const settings = useData((s) => s.settings);
   const quickSizes = useUi((s) => s.quickSizes);
-  const btcSizes = useUi((s) => s.btcSizes);
   const sound = useUi((s) => s.sound);
   const setSound = useUi((s) => s.setSound);
   const orderType = useUi((s) => s.orderType);
@@ -121,30 +118,21 @@ function TradingTab() {
   return (
     <div className="set-section">
       <h3>Rychlé velikosti</h3>
-      <p className="set-note">Čtyři částky v USD na tlačítkách Long a Short u každého coinu ve zprávě.</p>
+      <p className="set-note">Čtyři částky v USD na tlačítkách Long a Short u každé akcie ve zprávě.</p>
       <div className="quick-sizes wide">
         {quickSizes.map((v, i) => (
           <QuickSizeInput key={`${i}-${v}`} index={i} value={v} max={settings.maxOrderUsd} />
         ))}
       </div>
-      <p className="set-note">
-        <b>BTC/USDT</b> má vlastní čtyři částky (vyšší likvidita). Platí i pro tlačítka u grafu BTC: velikost vybraná nahoře
-        se použije na stejné pozici v této řadě.
-      </p>
-      <div className="quick-sizes wide">
-        {btcSizes.map((v, i) => (
-          <QuickSizeInput key={`btc-${i}-${v}`} index={i} value={v} max={settings.maxOrderUsdBtc || 20000} btc />
-        ))}
-      </div>
       <h3>Příkazy</h3>
       <div className="set-card">
-        <Row label="Výchozí páka" hint="Nastaví se na coinu před prvním obchodem">
+        <Row label="Výchozí páka" hint="Akciové demo bez páky">
           <select
             className="input"
-            value={settings.leverage}
+            disabled value={settings.leverage}
             onChange={(e) => send({ t: 'leverage', value: Number(e.target.value) })}
           >
-            {[1, 2, 3, 5, 10, 15, 20, 25, 50].map((v) => (
+            {[1].map((v) => (
               <option key={v} value={v}>
                 {v}×
               </option>
@@ -153,7 +141,7 @@ function TradingTab() {
         </Row>
         <Row label="Maximum na jeden příkaz" hint="Limit virtuálního účtu">
           <span className="mono">
-            ${settings.maxOrderUsd} · BTC ${settings.maxOrderUsdBtc ?? '–'}
+            ${settings.maxOrderUsd}
           </span>
         </Row>
         <Row
@@ -184,7 +172,7 @@ function TradingTab() {
           <Toggle checked={sound} onChange={setSound} label="Zvuk nové zprávy" />
         </Row>
       </div>
-    <p className="set-note">Demo vyplňuje Market i Limit IOC za právě zobrazenou cenu. Modelový poplatek je 0,055 % na každé straně. Nemodeluje skluz, funding ani přesnou likvidaci burzy. Stop příkazy se vyhodnocují jen při otevřené stránce a dostupných cenách.</p></div>
+    <p className="set-note">Demo vyplňuje Market i Limit IOC za právě zobrazenou cenu. Modelový poplatek je 0,055 % na každé straně. Nemodeluje skluz, likviditu ani vypůjčení akcií pro short. Stop příkazy se vyhodnocují jen při otevřené stránce a dostupných cenách.</p></div>
   );
 }
 
@@ -226,8 +214,8 @@ function AppearanceTab() {
         <Row label="Text zpráv">
           <ScaleSlider label="Velikost textu zpráv" value={ui.newsScale} onChange={(v) => ui.setPref({ newsScale: v })} />
         </Row>
-        <Row label="Coiny a tlačítka Long/Short">
-          <ScaleSlider label="Velikost coinů a tlačítek" value={ui.tradeScale} onChange={(v) => ui.setPref({ tradeScale: v })} />
+        <Row label="Akcie a tlačítka Long/Short">
+          <ScaleSlider label="Velikost akcií a tlačítek" value={ui.tradeScale} onChange={(v) => ui.setPref({ tradeScale: v })} />
         </Row>
       </div>
 
@@ -254,9 +242,9 @@ function AppearanceTab() {
 }
 
 const SHORTCUTS = [
-  [['Ctrl', 'K'], 'Vybrat coin pro aktivní graf'],
-  [['/'], 'Vybrat coin pro aktivní graf'],
-  [['↑', '↓', 'Enter'], 'Pohyb a výběr v seznamu coinů'],
+  [['Ctrl', 'K'], 'Vybrat akcii pro aktivní graf'],
+  [['/'], 'Vybrat akcii pro aktivní graf'],
+  [['↑', '↓', 'Enter'], 'Pohyb a výběr v seznamu akcií'],
   [['Ctrl', ','], 'Otevřít nastavení'],
   [['Esc'], 'Zavřít okno'],
 ];

@@ -15,6 +15,7 @@ import {
   Rows2,
   Square,
 } from 'lucide-react';
+import { HelpButton } from './WelcomeDialog.jsx';
 import { send, addScenario } from '../server.js';
 import { useData, useUi } from '../store.js';
 import { fmtSize, fmtUsd } from '../format.js';
@@ -45,8 +46,8 @@ function Tip({ text, children }) {
   );
 }
 
-export function QuickSizeInput({ index, value, max, btc = false }) {
-  const setQuickSize = useUi((s) => (btc ? s.setBtcSize : s.setQuickSize));
+export function QuickSizeInput({ index, value, max }) {
+  const setQuickSize = useUi((s) => s.setQuickSize);
   const [draft, setDraft] = useState(String(value));
   const commit = () => {
     const v = Math.round(Number(draft));
@@ -100,7 +101,7 @@ function SizeControl() {
           <Popover.Content className="popover" align="end" sideOffset={8}>
             <div className="popover-title">Rychlé velikosti</div>
             <p className="popover-text">
-              Čtyři částky v USD, které se ukážou jako tlačítka Long a Short u každého coinu ve zprávě. Maximum je $
+              Čtyři částky v USD, které se ukážou jako tlačítka Long a Short u každé akcie ve zprávě. Maximum je $
               {max}.
             </p>
             <div className="quick-sizes">
@@ -178,7 +179,7 @@ export function TopBar() {
   return (
     <header className="topbar">
       <div className="brand">
-        DOM´s <b>Terminal</b><span className="env" title="Virtuální účet · 10 000 USDT · žádné skutečné příkazy">DEMO</span>
+        DOM´s <b>Terminal</b><span className="env demo-badge" title="Virtuální účet · 10 000 USD · žádné skutečné příkazy">DEMO</span>
       </div>
 
       <div className="topbar-spacer" />
@@ -189,10 +190,11 @@ export function TopBar() {
         <span className="field-label">Páka</span>
         <select
           className="input"
+          disabled
           value={settings.leverage}
           onChange={(e) => send({ t: 'leverage', value: Number(e.target.value) })}
         >
-          {[1, 2, 3, 5, 10, 15, 20, 25, 50].map((v) => (
+          {[1].map((v) => (
             <option key={v} value={v}>
               {v}×
             </option>
@@ -223,6 +225,7 @@ export function TopBar() {
         ))}
       </div>
 
+      <HelpButton />
       <ThemeMenu />
       <Tip text="Nastavení">
         <button className="icon-button" aria-label="Nastavení" onClick={() => useUi.getState().setSettingsOpen(true)}>

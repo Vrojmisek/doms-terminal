@@ -11,7 +11,7 @@ export class PaperAccount {
   constructor() { this.reset(); }
   reset() {
     this.balance = STARTING_BALANCE;
-    this.leverage = 5;
+    this.leverage = 1;
     this.positions = [];
     this.closedPnl = [];
     this.prices = {};
@@ -20,7 +20,7 @@ export class PaperAccount {
   snapshot() {
     const positions = this.positions.map((p) => ({ ...p, sizeStr: String(round(p.size)), mark: this.prices[p.symbol],
       pnl: round((this.prices[p.symbol] - p.entry) * p.size * (p.side === 'Buy' ? 1 : -1)),
-      liq: p.entry * (1 + (p.side === 'Buy' ? -1 : 1) / p.leverage), positionIdx: 0 }));
+      liq: null, positionIdx: 0 }));
     const upl = positions.reduce((v, p) => v + p.pnl, 0);
     const margin = positions.reduce((v, p) => v + p.entry * p.size / p.leverage, 0);
     const orders = positions.flatMap((p) => p.stops.map((s) => ({
@@ -45,7 +45,7 @@ export class PaperAccount {
   }
   updatePrices(prices) {
     for (const [symbol, price] of Object.entries(prices)) {
-      if (/^[A-Z0-9]{2,20}USDT$/.test(symbol) && positive(price)) this.prices[symbol] = price;
+      if (/^[A-Z][A-Z0-9.]{0,9}$/.test(symbol) && positive(price)) this.prices[symbol] = price;
     }
     for (const original of [...this.positions]) {
       const p = this.positions.find((p) => p.symbol === original.symbol);
@@ -69,7 +69,7 @@ export class PaperAccount {
     return hits;
   }
   order(symbol, side, usd) {
-    if (!['Buy', 'Sell'].includes(side) || !positive(usd) || usd > MAX_ORDER_USD) throw new Error('Zadej platný směr a částku do 20 000 USDT.');
+    if (!['Buy', 'Sell'].includes(side) || !positive(usd) || usd > MAX_ORDER_USD) throw new Error('Zadej platný směr a částku do 20 000 USD.');
     const price = this.price(symbol);
     const before = copy({ balance: this.balance, positions: this.positions, closedPnl: this.closedPnl });
     try {
@@ -121,7 +121,7 @@ export class PaperAccount {
     }
   }
   setLeverage(value) {
-    if (![1, 2, 3, 5, 10, 15, 20, 25, 50].includes(value)) throw new Error('Neplatná páka.');
+    if (value !== 1) throw new Error('Akciové demo používá pouze režim 1× bez páky.');
     const margin = this.positions.reduce((v, p) => v + p.entry * p.size / value, 0);
     if (margin > this.snapshot().wallet.equity) throw new Error('Pro tuto páku nestačí virtuální marže.');
     this.leverage = value;

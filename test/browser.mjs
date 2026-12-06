@@ -26,23 +26,26 @@ try {
   await prepare(context);
   const page = await context.newPage();
   await page.goto(origin + '/?market=sample');
-  await expect(page.getByText('Ukázková data', { exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog', {name:'Vítej v DOMS Terminalu'})).toBeVisible();
+  await page.getByRole('button', {name:'Spustit akciové demo'}).click();
+  await expect(page.getByText('Simulované akcie', { exact: true })).toBeVisible();
   await expect(page.locator('.demo-bar')).toHaveCount(0);
   assert.equal((await page.locator('.topbar').boundingBox()).y, 0);
   await expect(page.locator('canvas').first()).toBeVisible();
   await expect(page.getByText('Federal Reserve Board: fixture release', { exact: true })).toBeVisible();
   await expect(page.getByText('Unsafe link', { exact: true })).toHaveCount(0);
   await expect(page.locator('.wallet')).toContainText('$10,000.00');
-  await page.getByRole('button', { name: 'Long BTC za 250 USD', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Long AAPL za 250 USD', exact: true }).first().click();
   await expect(page.locator('.account tbody tr')).toHaveCount(1);
   await expect(page.locator('.account tbody')).toContainText('Long');
   checks.push('First simulated trade opens and updates the local wallet');
   // A second tab, in the same browser profile, must still have its own empty account.
   const second = await context.newPage();
   await second.goto(origin + '/?market=sample');
+  await second.getByRole('button', {name:'Spustit akciové demo'}).click();
   await expect(second.locator('.wallet')).toContainText('$10,000.00');
   await expect(second.locator('.account tbody tr')).toHaveCount(0);
-  checks.push('A second tab has a fresh independent 10,000 USDT account');
+  checks.push('A second tab has a fresh independent 10,000 USD account');
   await second.close();
   await page.locator('.account').getByTitle('Zavřít 50 % trhem', { exact: true }).click();
   await page.locator('.account').getByTitle('Zavřít 100 % trhem', { exact: true }).click();
@@ -68,9 +71,13 @@ try {
   await expect(page.getByRole('dialog')).toContainText('0,055 %');
   await page.keyboard.press('Escape');
   checks.push('Layouts, maximize, reset and public settings work');
-  await page.getByRole('button', { name: 'Short ETH za 250 USD', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Short MSFT za 250 USD', exact: true }).first().click();
   await page.screenshot({ path: fileURLToPath(new URL('demo-desktop.png', artifacts)) });
+  await page.getByRole('button', {name:'Představení a návod'}).click();
+  await expect(page.getByRole('dialog')).toContainText('Jak projekt vznikal');
+  await page.keyboard.press('Escape');
   await page.reload();
+  await page.getByRole('button', {name:'Spustit akciové demo'}).click();
   await expect(page.locator('.wallet')).toContainText('$10,000.00');
   await expect(page.locator('.account tbody tr')).toHaveCount(0);
   assert.equal(await page.evaluate(() => Object.keys(localStorage).some((k) => /account|secret|key/i.test(k))), false);
@@ -83,35 +90,16 @@ try {
   await prepare(mobile);
   const phone = await mobile.newPage();
   await phone.goto(origin + '/?market=sample');
-  await phone.getByRole('button', { name: 'Long BTC za 250 USD', exact: true }).first().click();
+  await expect(phone.getByRole('dialog')).toBeVisible();
+  assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'Welcome must fit the mobile viewport');
+  await expect(phone.getByRole('button', {name:'Spustit akciové demo'})).toBeInViewport();
+  await phone.getByRole('button', {name:'Spustit akciové demo'}).click();
+  await phone.getByRole('button', { name: 'Long AAPL za 250 USD', exact: true }).first().click();
   await phone.screenshot({ path: fileURLToPath(new URL('demo-mobile.png', artifacts)) });
   assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   checks.push('Mobile viewport supports opening a trade with no page overflow');
   await mobile.close();
-  // Public-source failure must be labelled and remain usable without calling a private backend.
-  await page.route('**/api/tickers', (route) => route.fulfill({ status: 503, body: '{}' }));
-  await page.goto(origin + '/');
-  await expect(page.getByText('Ukázková data', { exact: true })).toBeVisible();
-  checks.push('Public source failure falls back to explicitly labelled generated prices');
-  // Serve a known public quote, then cut off its refresh. Stale prices must disable trades.
-  await page.unroute('**/api/tickers');
-  const { MARKETS } = await import('../web/src/demo/market.mjs');
-  let quoteAvailable = true;
-  await page.route('**/api/tickers', (route) => route.fulfill(quoteAvailable
-    ? { contentType: 'application/json', body: JSON.stringify({ at: Date.now(), prices: Object.fromEntries(MARKETS.map((m) => [m.symbol, [m.sample, 0]])) }) }
-    : { status: 503, body: '{}' }));
-  await page.route('**/api/kline?*', (route) => {
-    const time = Math.floor(Date.now() / 60000) * 60;
-    return route.fulfill({ contentType: 'application/json', body: JSON.stringify([{ time, open: 95000, high: 95010, low: 94990, close: 95000, volume: 1000 }]) });
-  });
-  await page.clock.install();
-  await page.goto(origin + '/?market=public');
-  await expect(page.getByText('Veřejné ceny Bybit', { exact: true })).toBeVisible();
-  quoteAvailable = false;
-  await page.clock.fastForward(17000);
-  await expect(page.getByText('Ceny zastaralé', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Long BTC za 250 USD', exact: true }).first()).toBeDisabled();
-  checks.push('A public quote outage freezes trading after 15 seconds instead of trading on stale prices');
+  checks.push('Equity simulator works without exchange requests; welcome is dismissible and replayable');
   assert.deepEqual(errors, []);
   for (const r of requests) {
     assert.ok(r.url.startsWith(origin + '/'), r.url);
