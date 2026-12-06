@@ -10,11 +10,11 @@ export function StatusBar() {
   const connected = useData((s) => s.connected);
   const [now, setNow] = useState(() => new Date());
   useEffect(() => { const timer = setInterval(() => setNow(new Date()), 1000); return () => clearInterval(timer); }, []);
-  const market = 'Simulované akcie';
+  const market = demo.market === 'live' ? 'Hyperliquid · živě' : demo.market === 'loading' ? 'načítám' : demo.market === 'stale' ? 'zastaralé · pauza' : 'nedostupné';
   return <footer className="statusbar" aria-label="Stav terminálu">
     <Item label="Server" value={connected ? 'simulátor' : 'načítám'} hint="Virtuální účet běží v této kartě prohlížeče." />
-    <Item label="Zprávy" value={demo.news === 'public' ? 'RSS' : demo.news === 'loading' ? 'načítám' : 'nedostupné'} tone={demo.news === 'public' ? 'ok' : 'warn'} hint="Federal Reserve Board RSS a označené fiktivní příklady. Obnova po pěti minutách." />
-    <Item label="Ceny" value={market} tone={demo.market === 'stale' ? 'bad' : demo.market === 'sample' ? 'warn' : 'ok'} hint="Simulované ceny a svíčky pro demonstraci akciového terminálu, nikoli živé burzovní kotace." />
+    <Item label="Zprávy" value={demo.news === 'public' ? '1/min + RSS' : '1/min · demo'} tone={demo.news === 'unavailable' ? 'warn' : 'ok'} hint="Každou minutu nový fiktivní firemní scénář, průběžně i po deseti minutách. Navíc skutečné titulky Federal Reserve Board RSS; obnova RSS po pěti minutách." />
+    <Item label="Ceny" value={market} tone={demo.market === 'live' ? 'ok' : 'bad'} hint={`Skutečná data akciových perpetual kontraktů trade[XYZ] na Hyperliquid, nikoli přímé kotace Nasdaqu. Kotace přibližně po 5 s, svíčky po 10 s. Poslední kotace: ${demo.pricesAt ? new Date(demo.pricesAt).toLocaleTimeString('cs-CZ') : 'zatím nejsou'}.`} />
     <Item label="Účet" value="DEMO" hint="10 000 virtuálních USD. Obnovení stránky účet smaže." />
     <Item label="Příkazy" value="lokální" hint="Žádné obchodní příkazy neopustí prohlížeč." />
     <span className="sb-spacer" />

@@ -1,49 +1,31 @@
-// Fictional equity prices for a public software demo, never exchange quotations.
+// Fixed equity-perpetual instrument allowlist. Market data is supplied by Hyperliquid.
 export const MARKETS = [
-  ['AAPL', 'Apple', 225], ['MSFT', 'Microsoft', 420], ['NVDA', 'NVIDIA', 140],
-  ['AMZN', 'Amazon', 210], ['GOOGL', 'Alphabet', 190], ['META', 'Meta', 610],
-  ['TSLA', 'Tesla', 260], ['IBM', 'IBM', 245],
-].map(([symbol, name, sample]) => ({ symbol, base: symbol, name, quote: 'USD', sample, tickSize: '0.01', qtyStep: '0.00000001', minQty: '0.00000001', minNotional: 1, symbolType: 'equity' }));
+  ['AAPL', 'Apple'], ['MSFT', 'Microsoft'], ['NVDA', 'NVIDIA'],
+  ['AMZN', 'Amazon'], ['GOOGL', 'Alphabet'], ['META', 'Meta'],
+  ['TSLA', 'Tesla'], ['IBM', 'IBM'],
+].map(([symbol, name]) => ({ symbol, base: symbol, name, exchangeSymbol:'xyz:'+symbol, quote:'USD', tickSize:'0.01', qtyStep:'0.00000001', minQty:'0.00000001', minNotional:1, symbolType:'equity' }));
 export const INTERVAL_SECONDS = { 1: 60, 5: 300, 15: 900, 60: 3600, 240: 14400, D: 86400 };
-function noise(bucket, seed) {
-  let x = (bucket ^ seed) >>> 0;
-  x = Math.imul(x ^ (x >>> 16), 0x45d9f3b);
-  x = Math.imul(x ^ (x >>> 16), 0x45d9f3b);
-  return ((x ^ (x >>> 16)) >>> 0) / 4294967295 - 0.5;
-}
-function smooth(t, scale, seed) {
-  const bucket = Math.floor(t / scale), f = t / scale - bucket;
-  const blend = f * f * (3 - 2 * f);
-  return noise(bucket, seed) * (1 - blend) + noise(bucket + 1, seed) * blend;
-}
-export function samplePrice(symbol, at = Date.now()) {
-  const i = MARKETS.findIndex((m) => m.symbol === symbol);
-  if (i < 0) throw new Error('Neznámá akcie.');
-  const t = at / 1000, seed = (i + 1) * 73471;
-  return MARKETS[i].sample * (1 + smooth(t, 5400, seed) * .025 + smooth(t, 900, seed + 3) * .012 + smooth(t, 90, seed + 7) * .003);
-}
-export async function sampleBars(symbol, interval, at = Date.now()) {
-  const step = INTERVAL_SECONDS[interval];
-  if (!step || !MARKETS.some((m) => m.symbol === symbol)) throw new Error('Nepodporovaná akcie nebo interval.');
-  const end = Math.floor(at / 1000 / step) * step;
-  return Array.from({ length: 240 }, (_, i) => {
-    const time = end - (239 - i) * step, stop = Math.min(at, (time + step) * 1000);
-    const open = samplePrice(symbol, time * 1000), close = samplePrice(symbol, stop);
-    const probes = [open, close, ...[.2, .4, .6, .8].map((f) => samplePrice(symbol, time * 1000 + (stop - time * 1000) * f))];
-    const wick = .0002 + Math.abs(noise(time, symbol.charCodeAt(0))) * .0012;
-    return { time, open, close, high: Math.max(...probes) * (1 + wick), low: Math.min(...probes) * (1 - wick), volume: 10000 + Math.abs(noise(time, 91)) * 120000 };
-  });
-}
-const SCENARIOS = [
-  ['AAPL', 'Apple: ukázkový scénář před výsledkovou sezónou', 'Fiktivní příklad firemní zprávy. Vyzkoušej nákup AAPL a sleduj virtuální pozici.'],
-  ['MSFT', 'Microsoft: ukázková zpráva o cloudových službách', 'Fiktivní příklad pro práci s MSFT, cenovým grafem a stop lossem.'],
-  ['NVDA', 'NVIDIA: ukázkový scénář z technologického sektoru', 'Fiktivní příklad firemní zprávy pro NVDA. Část pozice můžeš uzavřít a zkontrolovat historii.'],
-  ['AMZN', 'Amazon: ukázka oznámení z maloobchodního sektoru', 'Fiktivní scénář pro AMZN. Ceny i obchodní výsledky v demu jsou simulované.'],
+export const SCENARIOS = [
+  ['AAPL','MarketWire','Apple rozšiřuje nabídku služeb pro firemní zákazníky','Nový balíček propojuje správu zařízení, zabezpečení a podporu. Investoři sledují, zda předplatné zvýší opakované příjmy.'],
+  ['MSFT','Tech Desk','Microsoft představil nový model AI pro podnikové aplikace','Model má zrychlit práci s dokumenty a analytikou v cloudu. Klíčové bude tempo nasazení u velkých zákazníků a náklady na výpočetní kapacitu.'],
+  ['NVDA','Earnings Brief','NVIDIA překonala odhady tržeb, zvyšuje výhled datových center','V tomto výsledkovém scénáři roste poptávka po AI akcelerátorech rychleji, než čekali analytici. Vedení zároveň upozorňuje na náklady spojené s novou generací čipů.'],
+  ['AMZN','Retail Monitor','Amazon rozšiřuje síť automatizovaných logistických center','Nová centra mají zkrátit doručení a snížit náklady na objednávku. Trh porovnává očekávané úspory s vyššími kapitálovými výdaji.'],
+  ['GOOGL','Tech Desk','Alphabet uvádí nové AI nástroje pro inzerenty','Nové funkce automatizují přípravu kampaní a měření výsledků. Pozornost se soustředí na výnosy z reklamy a cenovou konkurenci.'],
+  ['META','Street Pulse','Meta zvyšuje plán investic do datových center','Společnost počítá s vyššími výdaji na AI infrastrukturu. Investoři zvažují přínos nových produktů proti tlaku na krátkodobou marži.'],
+  ['TSLA','Auto Bulletin','Tesla zahajuje dodávky modernizované modelové řady','Dodávky mají postupně nabíhat na hlavních trzích. Pro další výhled budou podstatné výrobní náklady, čekací doby a vývoj cen.'],
+  ['IBM','Enterprise Journal','IBM získala víceletý kontrakt na hybridní cloud','Projekt spojuje cloudové služby, automatizaci a podporu podnikových systémů. Analytici sledují příspěvek nových smluv k růstu opakovaných příjmů.'],
+  ['NVDA','Chip Monitor','Dodavatelé hlásí kratší čekací doby na AI servery','Zlepšení dodávek může urychlit instalace v datových centrech. Otázkou zůstává, jak se vyšší dostupnost promítne do cen a marží.'],
+  ['MSFT','Earnings Brief','Microsoft vykázal silnější růst cloudu, než čekal trh','Výsledkový scénář počítá s růstem velkých podnikových zakázek. Vedení upozorňuje, že investice do AI zůstanou v dalších čtvrtletích vysoké.'],
+  ['AAPL','Consumer Desk','Předobjednávky nového zařízení Apple předčily interní plán','Vyšší zájem přichází zejména od stávajících zákazníků. Investoři hledají potvrzení, že poptávka vydrží i po úvodním uvedení.'],
+  ['AMZN','Cloud Monitor','AWS představilo úspornější výpočetní instance pro AI','Nová nabídka má snížit náklady zákazníků při provozu modelů. Trh sleduje její dopad na využití kapacity i provozní zisk cloudové divize.'],
+  ['GOOGL','Policy Watch','Regulátor požaduje další podklady k reklamním službám Alphabetu','Správní řízení se v tomto scénáři posouvá do další fáze. Samotná žádost nepředstavuje konečné rozhodnutí ani oznámení sankce.'],
+  ['META','Ad Market Brief','Meta testuje nové reklamní formáty v krátkých videích','Pilotní program má rozšířit nabídku pro obchodníky. Důležité budou reakce uživatelů, návratnost kampaní a tempo širšího zavádění.'],
+  ['TSLA','Auto Bulletin','Tesla upravuje ceník vybraných modelů na evropském trhu','Cenové změny mají podpořit dostupnost vozů. Investoři posuzují jejich vliv na počet objednávek a automobilovou marži.'],
+  ['IBM','Enterprise Journal','IBM rozšiřuje partnerství v oblasti podnikové automatizace','Společné řešení se zaměřuje na zpracování dokumentů a provoz IT. Trh bude sledovat, zda partnerství přinese nové služby a navazující zakázky.'],
 ];
-export function scenario(index, prices) {
-  const [symbol, title, body] = SCENARIOS[index % SCENARIOS.length];
-  const time = Date.now() - index * 60000;
-  return { id: 'scenario-' + crypto.randomUUID(), time, receivedAt: time, title, body, source: 'UKÁZKA · FIKTIVNÍ', symbols: [symbol], highlights: [], prices: { [symbol]: prices[symbol]?.[0] } };
+export function scenario(index, prices, time=Date.now()) {
+  const [symbol, source, title, body] = SCENARIOS[index % SCENARIOS.length];
+  return { id:'scenario-'+crypto.randomUUID(), time, receivedAt:time, title, body, source:source+' · FIKTIVNÍ', fictional:true, symbols:[symbol], highlights:[], prices:{[symbol]:prices[symbol]?.[0]} };
 }
 export function parseNews(xml, prices) {
   if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error('Nepodporovaný RSS formát.');

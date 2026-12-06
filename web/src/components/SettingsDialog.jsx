@@ -7,6 +7,7 @@ import { AlertTriangle, CheckCircle2, Keyboard, Link2, Palette, SlidersHorizonta
 import { useData, useUi } from '../store.js';
 import { send, resetDemo } from '../server.js';
 import { QuickSizeInput, THEMES } from './TopBar.jsx';
+import { LEVERAGE_OPTIONS } from '../demo/paper.mjs';
 
 const STATUS_TEXT = {
   ok: 'Připojeno',
@@ -66,8 +67,8 @@ function AccountsTab() {
     <Row label="Účet">Oddělený virtuální účet v této kartě</Row>
     <Row label="Výchozí kapitál">10 000 USD · fiktivní peníze</Row>
     <Row label="Příkazy">Pouze lokální simulace v prohlížeči</Row>
-    <Row label="Ceny">{'Simulované akciové ceny'}</Row>
-    <Row label="Zprávy">RSS Federal Reserve Board a označené fiktivní scénáře</Row>
+    <Row label="Ceny">Hyperliquid · trade[XYZ] · skutečné kotace a svíčky</Row>
+    <Row label="Zprávy">Fiktivní redakce každou minutu + skutečné makrotitulky RSS</Row>
     <Row label="Ukládání">Pozice jen v paměti; preference vzhledu v prohlížeči</Row>
     <Row label="Demo účet"><div className="demo-account-actions"><button className="ghost-button" onClick={() => { if (reset) { resetDemo(); setReset(false); } else setReset(true); }}>{reset ? 'Potvrdit reset účtu' : 'Obnovit účet'}</button></div></Row>
   </div><p className="demo-account-note">Grafy: <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer">TradingView Lightweight Charts™</a>, Copyright (с) 2024 TradingView, Inc. <a href={import.meta.env.BASE_URL + "licenses/THIRD_PARTY_NOTICES.txt"} target="_blank" rel="noreferrer">Licence knihoven</a>.</p><p className="set-note">Každý návštěvník začíná s vlastním účtem. Obnovení stránky smaže virtuální obchody a historii. Není zde připojený obchodní účet ani možnost vložit klíče.</p></div>;
@@ -126,13 +127,13 @@ function TradingTab() {
       </div>
       <h3>Příkazy</h3>
       <div className="set-card">
-        <Row label="Výchozí páka" hint="Akciové demo bez páky">
+        <Row label="Výchozí páka" hint="Pouze virtuální marže · nemění velikost příkazu v USD">
           <select
             className="input"
-            disabled value={settings.leverage}
+            aria-label="Virtuální páka" value={settings.leverage}
             onChange={(e) => send({ t: 'leverage', value: Number(e.target.value) })}
           >
-            {[1].map((v) => (
+            {LEVERAGE_OPTIONS.map((v) => (
               <option key={v} value={v}>
                 {v}×
               </option>

@@ -90,8 +90,8 @@ const NewsItem = memo(function NewsItem({ item, reducedMotion }) {
     >
       <header className="news-meta">
         {showAvatars && item.icon && <img className="news-avatar" src={item.icon} alt="" loading="lazy" />}
-        <span className={`news-source ${item.source.startsWith('UKÁZKA') ? 'test' : ''}`}>{item.source}</span>
-        <time className="news-time" dateTime={new Date(item.time).toISOString()} title={new Date(item.time).toLocaleString('cs-CZ')}>{item.source.startsWith('UKÁZKA') ? fmtTime(item.time) : new Date(item.time).toLocaleString('cs-CZ', { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</time>
+        <span className={`news-source ${item.fictional ? 'test' : ''}`}>{item.source}</span>
+        <time className="news-time" dateTime={new Date(item.time).toISOString()} title={new Date(item.time).toLocaleString('cs-CZ')}>{item.fictional ? fmtTime(item.time) : new Date(item.time).toLocaleString('cs-CZ', { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</time>
         {delay > 0 && delay < 600_000 && <span className="news-delay">+{(delay / 1000).toFixed(1)}s</span>}
         {item.link && (
           <a className="news-link" href={item.link} target="_blank" rel="noreferrer noopener" aria-label="Otevřít zdroj">

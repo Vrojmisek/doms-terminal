@@ -5,26 +5,48 @@ import { handlePublicApi } from '../worker/public-api.mjs';
 test('public API rejects trading, authentication, arbitrary proxies and every write without contacting upstream', async () => {
   let calls = 0;
   const upstream = async () => { calls++; throw new Error('must not fetch'); };
-  for (const [path, method] of [['order', 'POST'], ['tickers', 'POST'], ['session', 'GET'], ['news?url=https://evil.test', 'GET'], ['v5/order/create', 'GET'], ['kline?symbol=UNKNOWN&interval=1', 'GET']]) {
+  for (const [path, method] of [['order', 'POST'], ['tickers', 'POST'], ['session', 'GET'], ['news?url=https://evil.test', 'GET'], ['v5/order/create', 'GET'], ['kline?symbol=UNKNOWN&interval=1', 'GET'], ['tickers?type=clearinghouseState&user=0x123', 'GET'], ['kline?symbol=AAPL&interval=15&url=https://evil.test', 'GET']]) {
     const r = await handlePublicApi(new Request(`https://demo.test/api/${path}`, { method }), upstream);
     assert.ok(r.status >= 400, `${method} ${path}`);
   }
   assert.equal(calls, 0);
 });
 
-test('equity quotes and candles are explicitly simulated and never contact an exchange', async () => {
+test('real quotes and OHLC come only from the fixed Hyperliquid public info requests, with no forwarded credentials', async () => {
   let calls = 0;
-  const upstream = async () => { calls++; throw new Error('No external market source'); };
-  const r = await handlePublicApi(new Request('https://demo.test/api/tickers'), upstream);
+  const upstream = async (url, options) => {
+    calls++;
+    assert.equal(url, 'https://api.hyperliquid.xyz/info');
+    assert.equal(options.method, 'POST');
+    assert.equal(options.credentials, 'omit');
+    assert.equal(options.redirect, 'manual');
+    assert.deepEqual(Object.keys(options.headers).sort(), ['Accept','Content-Type']);
+    const body = JSON.parse(options.body);
+    if (body.type === 'metaAndAssetCtxs') {
+      assert.deepEqual(body, {type:'metaAndAssetCtxs',dex:'xyz'});
+      return Response.json([{universe:['AAPL','MSFT','NVDA','AMZN','GOOGL','META','TSLA','IBM'].map(s=>({name:'xyz:'+s}))}, Array.from({length:8},(_,i)=>({markPx:String(123.45+i),prevDayPx:'100'}))]);
+    }
+    assert.equal(body.type, 'candleSnapshot');
+    assert.equal(body.req.coin, 'xyz:MSFT');
+    assert.equal(body.req.interval, '15m');
+    assert.ok(body.req.endTime > body.req.startTime);
+    return Response.json([{t:1796580000000,o:'450',h:'455',l:'448',c:'452',v:'120'},{t:1796580900000,o:'452',h:'453',l:'449',c:'450',v:'80'}]);
+  };
+  const r = await handlePublicApi(new Request('https://demo.test/api/tickers', {headers:{Authorization:'secret-marker',Cookie:'visitor=1'}}), upstream);
   assert.equal(r.status, 200);
   const data = await r.json();
-  assert.equal(data.mode, 'simulated-equities');
+  assert.equal(data.mode, 'live-equity-perps');
   assert.deepEqual(Object.keys(data.prices), ['AAPL','MSFT','NVDA','AMZN','GOOGL','META','TSLA','IBM']);
-  const bars = await handlePublicApi(new Request('https://demo.test/api/kline?symbol=AAPL&interval=1'), upstream);
-  assert.equal((await bars.json()).length, 240);
+  assert.equal(data.prices.AAPL[0], 123.45);
+  assert.ok(Math.abs(data.prices.AAPL[1]-23.45)<1e-8);
+  const again = await handlePublicApi(new Request('https://demo.test/api/tickers'), upstream);
+  assert.equal((await again.json()).at, data.at);
+  assert.equal(calls, 1, 'nearby visitors share a short quote cache without renewing quote time');
+  const bars = await handlePublicApi(new Request('https://demo.test/api/kline?symbol=MSFT&interval=15'), upstream);
+  assert.deepEqual(await bars.json(), [{time:1796580000,open:450,high:455,low:448,close:452,volume:120},{time:1796580900,open:452,high:453,low:449,close:450,volume:80}]);
   const crypto = await handlePublicApi(new Request('https://demo.test/api/kline?symbol=BTCUSDT&interval=1'), upstream);
   assert.equal(crypto.status, 404);
-  assert.equal(calls, 0);
+  assert.equal(calls, 2);
 });
 
 test('RSS request uses a fixed URL and strips incoming credentials', async () => {
@@ -46,4 +68,8 @@ test('upstream failures return a generic error, never private content', async ()
   assert.ok(!(await r.text()).includes('private-error-marker'));
   const bad = await handlePublicApi(new Request('https://demo.test/api/news'), async () => new Response('<!DOCTYPE rss><rss/>'));
   assert.equal(bad.status, 503);
+  const quotes = await handlePublicApi(new Request('https://demo.test/api/tickers'), async () => Response.json([{universe:[]},[]]));
+  assert.equal(quotes.status,503, 'missing real prices must not produce generated fallback');
+  const candles = await handlePublicApi(new Request('https://demo.test/api/kline?symbol=MSFT&interval=15'), async () => Response.json([{t:1796580000000,o:'450',h:'440',l:'460',c:'452',v:'120'}]));
+  assert.equal(candles.status,503,'invalid upstream OHLC must not become a chart');
 });

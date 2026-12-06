@@ -19,6 +19,7 @@ import { HelpButton } from './WelcomeDialog.jsx';
 import { send, addScenario } from '../server.js';
 import { useData, useUi } from '../store.js';
 import { fmtSize, fmtUsd } from '../format.js';
+import { LEVERAGE_OPTIONS } from '../demo/paper.mjs';
 
 export const THEMES = [
   { id: 'graphite', name: 'Grafit', swatch: ['#16181c', '#e8a33d'] },
@@ -190,11 +191,11 @@ export function TopBar() {
         <span className="field-label">Páka</span>
         <select
           className="input"
-          disabled
+          aria-label="Virtuální páka"
           value={settings.leverage}
           onChange={(e) => send({ t: 'leverage', value: Number(e.target.value) })}
         >
-          {[1].map((v) => (
+          {LEVERAGE_OPTIONS.map((v) => (
             <option key={v} value={v}>
               {v}×
             </option>

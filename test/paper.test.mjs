@@ -87,8 +87,13 @@ test('alerts fire once, and changing leverage validates available margin', () =>
   const a = new PaperAccount();
   a.updatePrices({ AAPL: 100 });
   a.order('AAPL', 'Buy', 8000);
-  assert.throws(() => a.setLeverage(5));
-  assert.equal(a.snapshot().positions[0].leverage, 1);
+  a.setLeverage(5);
+  assert.equal(a.snapshot().positions[0].leverage, 5);
+  assert.equal(a.snapshot().wallet.available, 8395.6);
+  a.order('AAPL', 'Buy', 10000);
+  assert.throws(() => a.setLeverage(1));
+  assert.equal(a.snapshot().positions[0].leverage, 5);
+  assert.throws(() => a.setLeverage(50));
   a.alert('add', { symbol: 'AAPL', price: 105 });
   assert.equal(a.updatePrices({ AAPL: 106 }).length, 1);
   assert.equal(a.updatePrices({ AAPL: 107 }).length, 0);

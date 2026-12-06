@@ -84,7 +84,7 @@ const HISTORY_PREVIEW_MS = 30_000;
 const HISTORY_PREVIEW_LIMIT = 12;
 
 /** Volume as coloured bars (per candle) or a smooth filled area, in its own hidden scale at the bottom. */
-/** Fictional volume supplied by the equity simulator. */
+/** Actual trade volume supplied with the venue's candle snapshots. */
 const barVolume = (bar) => bar.volume || 0;
 function volumePoint(bar, mode, t, source) {
   const value = barVolume(bar, source);
@@ -110,10 +110,10 @@ function VolumeMenu({ value, onChange, source, onSource }) {
             </DropdownMenu.Item>
           ))}
           <DropdownMenu.Separator className="menu-sep" />
-          <DropdownMenu.Label className="menu-label">Zdroj (v USD)</DropdownMenu.Label>
+          <DropdownMenu.Label className="menu-label">Objem kontraktů</DropdownMenu.Label>
           {[
 
-            ['simulated', 'Simulovaný objem'],
+            ['hyperliquid', 'Hyperliquid · trade[XYZ]'],
           ].map(([v, label]) => (
             <DropdownMenu.Item key={v} className="menu-item" onSelect={() => onSource(v)}>
               {label}
@@ -140,7 +140,7 @@ function themeColors() {
   };
 }
 
-export function ChartPane({ index }) {
+export function ChartPane({ index, visible = true }) {
   const [expanded, setExpanded] = useState(false);
   const paneRef = useRef(null);
   const expandButtonRef = useRef(null);
@@ -179,7 +179,7 @@ export function ChartPane({ index }) {
   const setActive = useUi((s) => s.setActive);
   const openPicker = useUi((s) => s.openPicker);
   const volume = useUi((s) => s.volume) || 'area';
-  const volSource = useUi((s) => s.volSource) || 'simulated';
+  const volSource = useUi((s) => s.volSource) || 'hyperliquid';
   const volSourceRef = useRef(volSource);
   volSourceRef.current = volSource;
   const setPref = useUi((s) => s.setPref);
@@ -218,6 +218,16 @@ export function ChartPane({ index }) {
       chartRef.current = null;
     };
   }, []);
+
+  // Mobile charts stay mounted while hidden. Follow the newest candle only after
+  // auto-size has measured the newly visible pane, rather than a zero-width box.
+  useEffect(() => {
+    if (!visible) return;
+    let frame=requestAnimationFrame(()=>{
+      frame=requestAnimationFrame(()=>chartRef.current?.timeScale().scrollToRealTime());
+    });
+    return ()=>cancelAnimationFrame(frame);
+  }, [visible]);
 
   // Theme colours come from CSS tokens.
   useEffect(() => {
@@ -352,6 +362,7 @@ export function ChartPane({ index }) {
         if (!cancelled) setLoading(false);
       });
     const off = subscribe((m) => {
+      if (m.t === 'historyStatus' && m.symbol === symbol && m.interval === interval) { setLoadError(!m.ok); return; }
       if (m.t !== 'kline' || m.symbol !== symbol || m.interval !== interval) return;
       if (historyLoading) received.set(m.bar.time, m.bar);
       pending.set(m.bar.time, m.bar);

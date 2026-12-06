@@ -11,6 +11,7 @@ import { AccountPanel } from './AccountPanel.jsx';
 function MobileTop() {
   const settings = useData((s) => s.settings);
   const wallet = useData((s) => s.wallet);
+  const demo = useData((s) => s.demo);
   const connected = useData((s) => s.connected);
   const rtt = useData((s) => s.localRtt);
   const [now, setNow] = useState(() => new Date());
@@ -27,9 +28,9 @@ function MobileTop() {
         <b>{fmtUsd(wallet?.equity)}</b>
       </span>
       <span className="m-spacer" />
-      <span className={`m-conn ${tone}`} title="Lokální simulátor akcií">
+      <span className={`m-conn ${demo.market==='live' ? tone : 'warn'}`} title={demo.market==='live' ? 'Živá data Hyperliquid · trade[XYZ]; účet pouze virtuální' : 'Tržní data nejsou aktuální; virtuální obchodování čeká na připojení'}>
         <i />
-        <span>{connected ? 'simulátor' : 'načítám'}</span>
+        <span>{demo.market==='live' ? 'Hyperliquid' : 'data · pauza'}</span>
       </span>
       <b className="m-clock">{now.toLocaleTimeString('cs-CZ', { hour12: false })}</b>
       <HelpButton />
@@ -94,7 +95,7 @@ export function MobileApp() {
         </section>
         <section className="m-view m-chart" hidden={tab !== 'chart'}>
           <MobileSizes symbol={symbol} />
-          <ChartPane index={active} />
+          <ChartPane index={active} visible={tab === 'chart'} />
         </section>
         <section className="m-view" hidden={tab !== 'account'}>
           <AccountPanel />

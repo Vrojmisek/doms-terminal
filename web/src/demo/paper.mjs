@@ -2,6 +2,7 @@
 export const STARTING_BALANCE = 10_000;
 export const FEE_RATE = 0.00055;
 export const MAX_ORDER_USD = 20_000;
+export const LEVERAGE_OPTIONS = [1, 2, 3, 5, 10];
 const round = (n) => Math.round(n * 1e8) / 1e8;
 const positive = (n) => typeof n === 'number' && Number.isFinite(n) && n > 0;
 const id = () => globalThis.crypto.randomUUID();
@@ -20,7 +21,7 @@ export class PaperAccount {
   snapshot() {
     const positions = this.positions.map((p) => ({ ...p, sizeStr: String(round(p.size)), mark: this.prices[p.symbol],
       pnl: round((this.prices[p.symbol] - p.entry) * p.size * (p.side === 'Buy' ? 1 : -1)),
-      liq: null, positionIdx: 0 }));
+      liq: p.entry * (1 - (p.side === 'Buy' ? 1 : -1) / p.leverage), positionIdx: 0 }));
     const upl = positions.reduce((v, p) => v + p.pnl, 0);
     const margin = positions.reduce((v, p) => v + p.entry * p.size / p.leverage, 0);
     const orders = positions.flatMap((p) => p.stops.map((s) => ({
@@ -121,7 +122,7 @@ export class PaperAccount {
     }
   }
   setLeverage(value) {
-    if (value !== 1) throw new Error('Akciové demo používá pouze režim 1× bez páky.');
+    if (!LEVERAGE_OPTIONS.includes(value)) throw new Error('Zvol virtuální páku 1×, 2×, 3×, 5× nebo 10×.');
     const margin = this.positions.reduce((v, p) => v + p.entry * p.size / value, 0);
     if (margin > this.snapshot().wallet.equity) throw new Error('Pro tuto páku nestačí virtuální marže.');
     this.leverage = value;

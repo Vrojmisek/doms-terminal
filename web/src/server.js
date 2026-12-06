@@ -1,13 +1,17 @@
 import { toast } from 'sonner';
 import { useData, useUi } from './store.js';
 import { PaperAccount, MAX_ORDER_USD } from './demo/paper.mjs';
-import { MARKETS, INTERVAL_SECONDS, samplePrice, sampleBars, scenario, parseNews } from './demo/market.mjs';
+import { MARKETS, INTERVAL_SECONDS, SCENARIOS, scenario, parseNews } from './demo/market.mjs';
 
 const account = new PaperAccount();
 const listeners = new Set();
-const bars = new Map();
-let charts = [], running = false, generation = 0, controller, priceTimer, newsTimer;
-let scenarioIndex = 0;
+let charts = [], running = false, generation = 0, controller, priceTimer, candleTimer, newsTimer, freshnessTimer, scenarioTimer;
+let scenarioQueue = [];
+let lastScenarioIndex = 0;
+function shuffled(indices) {
+  for (let i=indices.length-1;i>0;i--) { const j=Math.floor(Math.random()*(i+1)); [indices[i],indices[j]]=[indices[j],indices[i]]; }
+  return indices;
+}
 const emit = (m) => { for (const fn of listeners) fn(m); };
 const patchDemo = (patch) => useData.setState((s) => ({ demo: { ...s.demo, ...patch } }));
 const sync = () => {
@@ -19,16 +23,7 @@ function setPrices(prices) {
   useData.setState({ prices });
   for (const a of hits) toast.info(`Virtuální alert: ${a.symbol} na ${a.price}`);
   sync();
-  for (const c of charts) {
-    const step = INTERVAL_SECONDS[c.interval], price = prices[c.symbol]?.[0];
-    if (!step || !price) continue;
-    const key = `${c.symbol}:${c.interval}`, time = Math.floor(Date.now() / 1000 / step) * step;
-    const last = bars.get(key);
-    const bar = last?.time === time ? { ...last, high: Math.max(last.high, price), low: Math.min(last.low, price), close: price }
-      : { time, open: price, high: price, low: price, close: price, volume: 0 };
-    bars.set(key, bar);
-    emit({ t: 'kline', symbol: c.symbol, interval: c.interval, bar });
-  }
+  useData.setState(s=>({news:s.news.map(n=>(n.symbols||[]).some(symbol=>n.prices?.[symbol]==null && prices[symbol])?{...n,prices:Object.fromEntries((n.symbols||[]).map(symbol=>[symbol,n.prices?.[symbol]??prices[symbol]?.[0]]))}:n)}));
 }
 async function get(path, signal) {
   const base = import.meta.env.BASE_URL.replace(/\/$/, '');
@@ -47,16 +42,46 @@ export function connect() {
   const gen = ++generation;
   controller = new AbortController();
   const signal = controller.signal;
-  patchDemo({ market: 'sample', news: 'loading', pricesAt: Date.now() });
-  useData.setState({ settings: { mode: 'paper', leverage: 1, maxOrderUsd: MAX_ORDER_USD, canTrade: true, sizes: [100,250,500,1000] }, markets: MARKETS, marketsBySymbol: Object.fromEntries(MARKETS.map((m) => [m.symbol,m])), connected: true });
-  const tick = () => {
-    if (gen !== generation) return;
-    setPrices(Object.fromEntries(MARKETS.map((m) => [m.symbol,[samplePrice(m.symbol),0]])));
-    patchDemo({ pricesAt: Date.now() });
+  patchDemo({ market:'loading', news:'loading', pricesAt:null });
+  useData.setState({ settings:{mode:'paper',leverage:1,maxOrderUsd:MAX_ORDER_USD,canTrade:false,sizes:[100,250,500,1000]}, markets:MARKETS, marketsBySymbol:Object.fromEntries(MARKETS.map(m=>[m.symbol,m])), connected:true });
+  const freshness = () => {
+    const data=useData.getState();
+    if (!data.demo.pricesAt || Date.now()-data.demo.pricesAt>15000) {
+      useData.setState(s=>({settings:{...s.settings,canTrade:false}}));
+      if (data.demo.pricesAt) patchDemo({market:'stale'});
+    }
   };
-  tick();
-  useData.setState({ news: Array.from({length:3},(_,i) => scenario(i,useData.getState().prices)) });
-  priceTimer = setInterval(tick,1000);
+  const quotes = async () => {
+    try {
+      const data=await (await get('/api/tickers',signal)).json();
+      if (gen!==generation) return;
+      if (data.mode!=='live-equity-perps' || !Number.isFinite(data.at) || Math.abs(Date.now()-data.at)>15000 || MARKETS.some(m=>!Number.isFinite(data.prices?.[m.symbol]?.[0]) || data.prices[m.symbol][0]<=0)) throw new Error('Invalid public quotes');
+      setPrices(Object.fromEntries(MARKETS.map(m=>[m.symbol,data.prices[m.symbol]])));
+      patchDemo({market:'live',pricesAt:data.at});
+      useData.setState(s=>({settings:{...s.settings,canTrade:true}}));
+    } catch { if (!signal.aborted && gen===generation) { freshness(); if (!useData.getState().demo.pricesAt) patchDemo({market:'unavailable'}); } }
+    finally { if (running && gen===generation) priceTimer=setTimeout(quotes,5000); }
+  };
+  const candles = async () => {
+    const active=[...new Map(charts.map(c=>[c.symbol+':'+c.interval,c])).values()];
+    await Promise.all(active.map(async c=>{
+      try {
+        const data=await loadHistory(c.symbol,c.interval,signal);
+        if (gen!==generation) return;
+        emit({t:'historyStatus',symbol:c.symbol,interval:c.interval,ok:true});
+        // Only actual provider OHLC updates: never construct candles from mark-price ticks.
+        for (const bar of data.slice(-2)) emit({t:'kline',symbol:c.symbol,interval:c.interval,bar});
+      } catch { if (!signal.aborted && gen===generation) emit({t:'historyStatus',symbol:c.symbol,interval:c.interval,ok:false}); }
+    }));
+    if (running && gen===generation) candleTimer=setTimeout(candles,10000);
+  };
+  scenarioQueue=shuffled(Array.from({length:SCENARIOS.length-3},(_,i)=>i+3));
+  lastScenarioIndex=0;
+  useData.setState({news:Array.from({length:3},(_,i)=>scenario(i,useData.getState().prices,Date.now()-i*60000))});
+  quotes();
+  candleTimer=setTimeout(candles,10000);
+  freshnessTimer=setInterval(freshness,1000);
+  scenarioTimer=setInterval(addScenario,60000);
   const news = async () => {
     try {
       const xml = await (await get('/api/news',signal)).text();
@@ -69,12 +94,12 @@ export function connect() {
     finally { if (running && gen === generation) newsTimer = setTimeout(news,300000); }
   };
   news();
-  return () => {running=false;generation++;controller.abort();clearInterval(priceTimer);clearTimeout(newsTimer);};
+  return () => {running=false;generation++;controller.abort();clearTimeout(priceTimer);clearTimeout(candleTimer);clearTimeout(newsTimer);clearInterval(freshnessTimer);clearInterval(scenarioTimer);};
 }
 function mutate(action, message = 'Virtuální příkaz proveden.') {
   try {
     const s = useData.getState();
-    if (!s.settings.canTrade || !s.demo.pricesAt || Date.now() - s.demo.pricesAt > 15_000) throw new Error('Ceny jsou zastaralé. Počkej na obnovení nebo otevři simulované demo.');
+    if (!s.settings.canTrade || !s.demo.pricesAt || Date.now() - s.demo.pricesAt > 15_000) throw new Error('Živá data nejsou aktuální. Počkej na obnovení připojení.');
     action(); sync();
     if (message) toast.success(message);
     return { ok: true };
@@ -89,15 +114,18 @@ export function send(msg) {
 export function subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 export async function loadHistory(symbol, interval, signal) {
   if (!MARKETS.some((m) => m.symbol === symbol) || !INTERVAL_SECONDS[interval]) throw new Error('Nepodporovaný pár nebo interval.');
-  const data = await sampleBars(symbol, interval);
+  const data = await (await get(`/api/kline?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}`,signal)).json();
   if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
-  const last = data.at(-1);
-  if (last) bars.set(`${symbol}:${interval}`, last);
+  if (!Array.isArray(data) || !data.length) throw new Error('Veřejná historie není dostupná.');
   return data;
 }
 export function addScenario() {
-  const item = scenario(scenarioIndex++ % 4, useData.getState().prices);
-  item.time = item.receivedAt = Date.now();
+  if (!scenarioQueue.length) {
+    scenarioQueue=shuffled(Array.from({length:SCENARIOS.length},(_,i)=>i));
+    if (scenarioQueue.at(-1)===lastScenarioIndex) [scenarioQueue[0],scenarioQueue[scenarioQueue.length-1]]=[scenarioQueue.at(-1),scenarioQueue[0]];
+  }
+  lastScenarioIndex=scenarioQueue.pop();
+  const item = scenario(lastScenarioIndex, useData.getState().prices);
   useUi.setState({ clearedAt: 0 });
   useData.setState((s) => ({ news: [item, ...s.news].slice(0, 60) }));
 }

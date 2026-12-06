@@ -25,10 +25,10 @@ export const useData = create(() => ({
 export const LAYOUTS = { 1: 1, '2h': 2, '2v': 2, 4: 4 };
 
 const DEFAULT_CHARTS = [
-  { symbol: 'AAPL', interval: '1' },
-  { symbol: 'MSFT', interval: '1' },
-  { symbol: 'NVDA', interval: '5' },
-  { symbol: 'AMZN', interval: '5' },
+  { symbol: 'AAPL', interval: '15' },
+  { symbol: 'MSFT', interval: '15' },
+  { symbol: 'NVDA', interval: '15' },
+  { symbol: 'AMZN', interval: '15' },
 ];
 
 const safeStorage = createJSONStorage(() => {
@@ -59,7 +59,7 @@ export const useUi = create(
       setWelcomeOpen: (welcomeOpen) => set({ welcomeOpen }),
       pnlOpen: false, // big PnL window
       volume: 'bars', // chart volume: 'off' | 'bars' | 'area'
-      volSource: 'simulated',
+      volSource: 'hyperliquid',
       sound: false,
       clearedAt: 0, // news received at or before this (server time) are hidden – "clean desk"
       orderType: 'Market', // Paper demo fills immediately at the displayed price.
@@ -113,9 +113,9 @@ export const useUi = create(
     {
       name: 'doms-equity-demo-ui',
       storage: safeStorage,
-      version: 1,
+      version: 2,
       // v0 had the Midnight and OLED themes, which no longer exist.
-      migrate: (state) => ({ ...state, theme: 'graphite' }),
+      migrate: (state) => ({ ...state, charts:DEFAULT_CHARTS, levels:[], volSource:'hyperliquid' }),
       partialize: ({
         levels,
         theme,

@@ -18,6 +18,17 @@ async function prepare(context) {
   });
   await context.route('**://me.kis.v2.scr.kaspersky-labs.com/**', (route) => route.abort());
   await context.route('**/api/news', (route) => route.fulfill({ contentType: 'application/xml', body: rss }));
+  await context.route('**/api/tickers', async route => {
+    const at=await route.request().frame().evaluate(()=>Date.now());
+    await route.fulfill({json:{mode:'live-equity-perps',source:'Hyperliquid · trade[XYZ]',at,prices:{AAPL:[225,1.1],MSFT:[450,.6],NVDA:[140,2],AMZN:[254,.2],GOOGL:[286,.8],META:[624,.9],TSLA:[414,1.2],IBM:[272,.3]}}});
+  });
+  await context.route('**/api/kline?**', async route => {
+    const now=await route.request().frame().evaluate(()=>Date.now());
+    const symbol=new URL(route.request().url()).searchParams.get('symbol');
+    const price={AAPL:225,MSFT:450,NVDA:140,AMZN:254,GOOGL:286,META:624,TSLA:414,IBM:272}[symbol];
+    const end=Math.floor(now/900000)*900;
+    await route.fulfill({json:[{time:end-1800,open:price-2,high:price+1,low:price-3,close:price-1,volume:120},{time:end-900,open:price-1,high:price+2,low:price-2,close:price+1,volume:200},{time:end,open:price+1,high:price+2,low:price-1,close:price,volume:80}]});
+  });
   context.on('page', (page) => page.on('pageerror', (e) => errors.push(e.message)));
 }
 try {
@@ -25,23 +36,26 @@ try {
   context.setDefaultTimeout(8000);
   await prepare(context);
   const page = await context.newPage();
-  await page.goto(origin + '/?market=sample');
+  await page.clock.install({time:new Date()});
+  await page.goto(origin + '/');
   await expect(page.getByRole('dialog', {name:'Vítej v DOMS Terminalu'})).toBeVisible();
   await page.getByRole('button', {name:'Spustit akciové demo'}).click();
-  await expect(page.getByText('Simulované akcie', { exact: true })).toBeVisible();
+  await expect(page.getByText('Hyperliquid · živě', { exact: true })).toBeVisible();
   await expect(page.locator('.demo-bar')).toHaveCount(0);
   assert.equal((await page.locator('.topbar').boundingBox()).y, 0);
   await expect(page.locator('canvas').first()).toBeVisible();
   await expect(page.getByText('Federal Reserve Board: fixture release', { exact: true })).toBeVisible();
   await expect(page.getByText('Unsafe link', { exact: true })).toHaveCount(0);
   await expect(page.locator('.wallet')).toContainText('$10,000.00');
+  await page.getByRole('combobox',{name:'Virtuální páka'}).selectOption('5');
   await page.getByRole('button', { name: 'Long AAPL za 250 USD', exact: true }).first().click();
   await expect(page.locator('.account tbody tr')).toHaveCount(1);
   await expect(page.locator('.account tbody')).toContainText('Long');
+  await expect(page.locator('.account tbody')).toContainText('5×');
   checks.push('First simulated trade opens and updates the local wallet');
   // A second tab, in the same browser profile, must still have its own empty account.
   const second = await context.newPage();
-  await second.goto(origin + '/?market=sample');
+  await second.goto(origin + '/');
   await second.getByRole('button', {name:'Spustit akciové demo'}).click();
   await expect(second.locator('.wallet')).toContainText('$10,000.00');
   await expect(second.locator('.account tbody tr')).toHaveCount(0);
@@ -82,6 +96,28 @@ try {
   await expect(page.locator('.account tbody tr')).toHaveCount(0);
   assert.equal(await page.evaluate(() => Object.keys(localStorage).some((k) => /account|secret|key/i.test(k))), false);
   checks.push('Reload discards positions; account and credentials are not persisted');
+  const firstHeadline=await page.locator('.news-title').first().innerText();
+  const arrivals=[];
+  let previous=firstHeadline;
+  for (let minute=1;minute<=20;minute++) {
+    await page.clock.fastForward(60000);
+    let arrived='';
+    await expect.poll(async()=>{arrived=await page.locator('.news-title').first().innerText();return arrived.trim().length>0 && arrived!==previous;}).toBe(true);
+    previous=arrived;
+    arrivals.push(previous);
+    await expect(page.locator('.news-source').first()).toContainText('FIKTIVNÍ');
+  }
+  assert.ok(new Set(arrivals.slice(0,12)).size>=10, JSON.stringify({arrivals}));
+  checks.push('A labelled fictional story arrives every minute for 20 minutes, with varied topics and repeating cycles');
+  await page.route('**/api/tickers',route=>route.fulfill({status:503,json:{error:'fixture outage'}}));
+  await page.clock.fastForward(21000);
+  await expect(page.getByText('zastaralé · pauza',{exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Long AAPL za 250 USD',exact:true}).first()).toBeDisabled();
+  assert.equal(await page.locator('.chart-price').first().innerText(),'225.00');
+  await page.unroute('**/api/tickers');
+  await page.clock.fastForward(6000);
+  await expect(page.getByText('Hyperliquid · živě',{exact:true})).toBeVisible();
+  checks.push('A public quote outage freezes trading without fabricated replacement prices; real-data recovery resumes it');
   const headers = (await page.request.get(origin)).headers();
   assert.ok(headers['content-security-policy'].includes("connect-src 'self'"));
   assert.ok(headers['content-security-policy'].includes("script-src 'self'"));
@@ -89,17 +125,18 @@ try {
   mobile.setDefaultTimeout(8000);
   await prepare(mobile);
   const phone = await mobile.newPage();
-  await phone.goto(origin + '/?market=sample');
+  await phone.goto(origin + '/');
   await expect(phone.getByRole('dialog')).toBeVisible();
   assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'Welcome must fit the mobile viewport');
   await expect(phone.getByRole('button', {name:'Spustit akciové demo'})).toBeInViewport();
   await phone.getByRole('button', {name:'Spustit akciové demo'}).click();
+  await expect(phone.getByRole('button',{name:'Long AAPL za 250 USD',exact:true}).first()).toBeEnabled();
   await phone.getByRole('button', { name: 'Long AAPL za 250 USD', exact: true }).first().click();
   await phone.screenshot({ path: fileURLToPath(new URL('demo-mobile.png', artifacts)) });
   assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   checks.push('Mobile viewport supports opening a trade with no page overflow');
   await mobile.close();
-  checks.push('Equity simulator works without exchange requests; welcome is dismissible and replayable');
+  checks.push('Public market data uses same-origin GET requests; welcome is dismissible and replayable');
   assert.deepEqual(errors, []);
   for (const r of requests) {
     assert.ok(r.url.startsWith(origin + '/'), r.url);

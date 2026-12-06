@@ -43,7 +43,7 @@ const Row = React.memo(function Row({ market, index, selected, favorite, price, 
       </span>
       <span className="picker-name">
         <b>{market.base}</b>
-        <small>{market.name} · USD</small>
+        <small>{market.name} · akciový perp</small>
       </span>
       <span className="picker-price">{fmtPrice(price)}</span>
       <span className={`picker-change ${dir}`}>{fmtPct(change)}</span>
