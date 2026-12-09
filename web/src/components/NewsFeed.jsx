@@ -4,7 +4,10 @@ import { AArrowDown, AArrowUp, ArrowUpRight, Eraser, ExternalLink, Minus, Newspa
 import { toast } from 'sonner';
 import { useData, useUi } from '../store.js';
 import { TradeGroup } from './TradeGroup.jsx';
+import { NewsPreviewProvider, useNewsPreviewTrigger } from './NewsChartPreview.jsx';
 import { baseOf, fmtPct, fmtPrice, fmtTime } from '../format.js';
+import { useShallow } from 'zustand/react/shallow';
+import { newsReaction } from '../news-reaction.js';
 
 const EASE_OUT = [0.16, 1, 0.3, 1];
 const PAGE = 60; // headlines rendered at once; older ones on demand
@@ -14,8 +17,29 @@ const ENTER = LIGHT_FX
   ? { initial: { opacity: 0, y: -8 }, animate: { opacity: 1, y: 0 } }
   : { initial: { opacity: 0, y: -6, filter: 'blur(3px)' }, animate: { opacity: 1, y: 0, filter: 'blur(0px)' } };
 
+// Price ticks repaint only this frame. Its headline, buttons and media keep the
+// same children references instead of rebuilding the entire news item per tick.
+function NewsFrame({ item, fresh, reducedMotion, children }) {
+  const reaction = useData(useShallow(s => newsReaction(item, s.prices)));
+  const age = Date.now() - item.receivedAt;
+  const freshNow = fresh && age < 15_000;
+  return <motion.article
+    className={`news ${freshNow ? 'fresh' : ''} ${reaction.direction ? 'reacting' : ''} ${item.kind === 'watchlist' ? `watch watch-${item.dir}` : ''}`}
+    data-reaction={reaction.direction || undefined}
+    data-reaction-symbol={reaction.symbol || undefined}
+    aria-description={reaction.direction ? `Podbarvení podle ${baseOf(reaction.symbol)}: ${fmtPct(reaction.move)} od příchodu zprávy. U více akcií rozhoduje největší pohyb.` : undefined}
+    // 2 % steps: invisible to the eye, but the inherited variable (and the whole item's styles)
+    // then changes only on a visible step instead of on every price tick.
+    style={{ '--news-reaction-weight': `${reaction.intensity ? Math.max(2, Math.round(reaction.intensity * 50) * 2) : 0}%`, animationDuration: freshNow ? `${Math.max(0, 15_000-age)}ms` : undefined }}
+    initial={fresh && !reducedMotion ? ENTER.initial : false}
+    animate={reducedMotion ? { opacity: 1 } : ENTER.animate}
+    transition={{ duration: reducedMotion ? 0 : 0.22, ease: EASE_OUT }}
+  >{children}</motion.article>;
+}
+
 /** Signature: live move since the headline, with a fill that grows with the move. */
-function CoinRow({ symbol, priceAtNews }) {
+function CoinRow({ symbol, priceAtNews, newsTime, newsId }) {
+  const previewTrigger = useNewsPreviewTrigger(symbol, newsTime, priceAtNews);
   const live = useData((s) => s.prices[symbol]?.[0]);
   const active = useUi((s) => s.charts[Math.min(s.active, 3)]?.symbol === symbol);
   const showOnActive = useUi((s) => s.showOnActive);
@@ -25,12 +49,12 @@ function CoinRow({ symbol, priceAtNews }) {
   return (
     <div className={`coin ${active ? 'active' : ''}`}>
       <div className="coin-info">
-        <button className="coin-symbol" onClick={() => showOnActive(symbol)} aria-label={`Zobrazit ${baseOf(symbol)} v aktivním grafu`} title={`Zobrazit ${baseOf(symbol)} v aktivním grafu`}>
+        <button className="coin-symbol" {...previewTrigger} onClick={() => { previewTrigger.onClick(); showOnActive(symbol); }} aria-label={`Zobrazit ${baseOf(symbol)} v aktivním grafu`}>
           <span>{baseOf(symbol)}</span>
           <ArrowUpRight size={17} aria-hidden="true" />
         </button>
         <span className="coin-price">{fmtPrice(live)}</span>
-        <span className={`impact ${dir}`} title="Pohyb od načtení zprávy do dema; nejde o historický výnos">
+        <span className={`impact ${dir}`} title="Pohyb od příchodu zprávy">
           <span className="impact-value">{move == null ? '–' : fmtPct(move)}</span>
           <span className="impact-track">
             <span className="impact-fill" style={{ transform: `scaleX(${Math.max(fill, 0.02)})` }} />
@@ -38,8 +62,8 @@ function CoinRow({ symbol, priceAtNews }) {
         </span>
       </div>
       <div className="coin-trades">
-        <TradeGroup symbol={symbol} side="Buy" />
-        <TradeGroup symbol={symbol} side="Sell" />
+        <TradeGroup symbol={symbol} side="Buy" newsId={newsId} />
+        <TradeGroup symbol={symbol} side="Sell" newsId={newsId} />
       </div>
     </div>
   );
@@ -82,14 +106,10 @@ const NewsItem = memo(function NewsItem({ item, reducedMotion }) {
   const textLength = (item.title?.length || 0) + (showNewsBody ? (item.body?.length || 0) + (item.quote?.length || 0) : 0);
   const long = textLength > 160;
   return (
-    <motion.article
-      className={`news ${fresh ? 'fresh' : ''}`}
-      initial={fresh && !reducedMotion ? ENTER.initial : false}
-      animate={reducedMotion ? { opacity: 1 } : ENTER.animate}
-      transition={{ duration: reducedMotion ? 0 : 0.22, ease: EASE_OUT }}
-    >
+    <NewsFrame item={item} fresh={fresh} reducedMotion={reducedMotion}>
       <header className="news-meta">
         {showAvatars && item.icon && <img className="news-avatar" src={item.icon} alt="" loading="lazy" />}
+        {item.kind === 'watchlist' && <span className="news-tag">WATCHLIST</span>}
         <span className={`news-source ${item.fictional ? 'test' : ''}`}>{item.source}</span>
         <time className="news-time" dateTime={new Date(item.time).toISOString()} title={new Date(item.time).toLocaleString('cs-CZ')}>{item.fictional ? fmtTime(item.time) : new Date(item.time).toLocaleString('cs-CZ', { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</time>
         {delay > 0 && delay < 600_000 && <span className="news-delay">+{(delay / 1000).toFixed(1)}s</span>}
@@ -120,11 +140,11 @@ const NewsItem = memo(function NewsItem({ item, reducedMotion }) {
       {item.symbols?.length > 0 && (
         <div className="coins">
           {item.symbols.map((s) => (
-            <CoinRow key={s} symbol={s} priceAtNews={item.prices?.[s]} />
+            <CoinRow key={s} symbol={s} priceAtNews={item.prices?.[s]} newsTime={item.time} newsId={item.id} />
           ))}
         </div>
       )}
-    </motion.article>
+    </NewsFrame>
   );
 });
 
@@ -142,7 +162,6 @@ export function NewsFeed() {
     setPref({ clearedAt: Math.max(...allNews.map((n) => n.receivedAt || 0)) });
     toast('Zprávy vyčištěny', { action: { label: 'Vrátit', onClick: () => setPref({ clearedAt: prev }) }, duration: 6000 });
   };
-  const treeStatus = useData((s) => s.status.tree);
   const newsScale = useUi((s) => s.newsScale);
   const setPref = useUi((s) => s.setPref);
   const tradeScale = useUi((s) => s.tradeScale);
@@ -150,7 +169,7 @@ export function NewsFeed() {
   const zoom = (d) => setPref({ newsScale: clamp(newsScale + d) });
   const zoomTrade = (d) => setPref({ tradeScale: clamp(tradeScale + d) });
   return (
-    <section className="panel feed" aria-label="Zprávy">
+    <NewsPreviewProvider><section className="panel feed" aria-label="Zprávy">
       <div className="panel-head">
         <Newspaper size={14} />
         <span>Zprávy</span>
@@ -182,9 +201,7 @@ export function NewsFeed() {
       <div className="feed-scroll">
         {news.length === 0 && (
           <div className="empty">
-            {treeStatus === 'no-key' ? (
-              'Veřejné RSS je nedostupné. Vyzkoušej fiktivní scénář.'
-            ) : hidden > 0 ? (
+            {hidden > 0 ? (
               <>
                 Čistý stůl. Nové zprávy se objeví tady.
                 <button className="ghost-button empty-action" onClick={() => setPref({ clearedAt: 0 })}>
@@ -192,7 +209,7 @@ export function NewsFeed() {
                 </button>
               </>
             ) : (
-              'Zprávy jsou vyčištěné. Tlačítkem Nový scénář přidáš fiktivní příklad.'
+              'Čekám na první zprávu. Nové scénáře přicházejí každou minutu.'
             )}
           </div>
         )}
@@ -207,6 +224,6 @@ export function NewsFeed() {
           </button>
         )}
       </div>
-    </section>
+    </section></NewsPreviewProvider>
   );
 }

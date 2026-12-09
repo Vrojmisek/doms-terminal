@@ -82,16 +82,39 @@ function LevelLine({ level, chartRef, seriesRef, boxRef, handles, round, onEdit 
       native.current.applyOptions({ price: level.price });
     } else if (start.moved) {
       useUi.getState().updateLevel(level.id, { price: price.current });
-    } else onEdit(level.id);
+    }
   };
   return (
     <button ref={handle} className="level-hit" hidden style={{ color: level.color }}
-      title={level.locked ? 'Upravit zamčenou čáru' : 'Klikni pro úpravu, přetáhni pro posun'}
-      aria-label={`Upravit čáru ${level.name} na ${level.price}`}
-      onClick={(e) => { if (!e.detail && !drag.current) onEdit(level.id); }}
-      onContextMenu={(e) => { e.preventDefault(); onEdit(level.id); }}
+      title={`Klikni pro výběr · Delete smaže · dvojklik upraví${level.locked ? ' · posun zamčený' : ' · přetáhni pro posun'} · pravé tlačítko: alert`}
+      aria-label={`Vodorovná čára ${level.name} na ${level.price}`}
+      aria-description="Kliknutím vybereš. Delete smaže, Enter nebo dvojklik upraví. Pravé tlačítko otevře nabídku s alertem."
+      aria-keyshortcuts="Delete Enter"
+      data-level-id={level.id}
+      onClick={(e) => e.currentTarget.focus({ preventScroll: true })}
+      onDoubleClick={() => onEdit(level.id)}
+      onKeyDown={(e) => {
+        if (e.ctrlKey || e.altKey || e.metaKey || e.isComposing || drag.current) return;
+        if (e.key === 'Delete') {
+          e.preventDefault(); e.stopPropagation();
+          useUi.getState().removeLevel(level.id);
+          boxRef.current?.parentElement.querySelector('.level-tool')?.focus({ preventScroll: true });
+        } else if (e.key === 'Enter') {
+          e.preventDefault(); e.stopPropagation();
+          onEdit(level.id);
+        }
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault(); e.stopPropagation();
+        e.currentTarget.focus({ preventScroll: true });
+        const rect = e.currentTarget.getBoundingClientRect();
+        boxRef.current?.dispatchEvent(new CustomEvent('chart:level-menu', {
+          detail: { id: level.id, clientX: e.clientX || rect.left + 24, clientY: e.clientY || rect.top + rect.height / 2, trigger: e.currentTarget },
+        }));
+      }}
       onPointerDown={(e) => {
         if (e.button !== 0 || !e.isPrimary) return;
+        e.currentTarget.focus({ preventScroll: true });
         e.currentTarget.setPointerCapture(e.pointerId);
         drag.current = { id: e.pointerId, y: e.clientY, moved: false };
       }}
@@ -105,7 +128,7 @@ function LevelLine({ level, chartRef, seriesRef, boxRef, handles, round, onEdit 
         price.current = p;
         native.current.applyOptions({ price: p });
       }}
-      onPointerUp={(e) => finish(e, false)} onLostPointerCapture={(e) => finish(e, true)}>
+      onPointerUp={(e) => finish(e, false)} onPointerCancel={(e) => finish(e, true)} onLostPointerCapture={(e) => finish(e, true)}>
       {level.locked ? <LockKeyhole size={12} /> : <GripHorizontal size={14} />}
     </button>
   );
@@ -147,7 +170,7 @@ export const ChartLevels = React.memo(function ChartLevels({ chartRef, boxRef, s
   const add = useCallback((price) => {
     if (!(price > 0) || !Number.isFinite(price)) return;
     const id = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
-    useUi.getState().addLevel({ id, symbol, price, color: '#669df6', width: 1, style: 'solid', name: '', locked: false });
+    useUi.getState().addLevel({ id, symbol, price, color: '#ffffff', width: 1, style: 'solid', name: '', locked: false });
     setPlacing(false);
   }, [symbol]);
   useEffect(() => {
@@ -184,7 +207,7 @@ export const ChartLevels = React.memo(function ChartLevels({ chartRef, boxRef, s
       <Minus size={16} />{placing && 'Vyber cenu v grafu'}
     </button>
     {levels.map((level) => <LevelLine key={level.id} {...{ level, chartRef, boxRef, seriesRef, handles, round }} onEdit={select} />)}
-    <ChartMenu {...{ seriesRef, boxRef, symbol }} onNewLevel={add} onManageLevels={levels.length ? () => select(levels[0].id) : null} />
+    <ChartMenu {...{ seriesRef, boxRef, symbol }} onNewLevel={add} onEditLevel={select} onManageLevels={levels.length ? () => select(levels[0].id) : null} />
     {editing && <LevelEditor key={editing.id} level={editing} levels={levels} round={round} onSelect={select} onClose={() => select(null)} />}
   </>;
 });

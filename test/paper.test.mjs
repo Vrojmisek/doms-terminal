@@ -1,5 +1,37 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+
+test('a chart limit stays pending until the public quote crosses, then fills locally', () => {
+  const account = new PaperAccount();
+  account.updatePrices({ MSFT: 100 });
+  account.limit('MSFT', 'Buy', 950, 95);
+  assert.equal(account.snapshot().positions.length, 0);
+  assert.equal(account.snapshot().orders[0].price, 95);
+  assert.equal(account.snapshot().wallet.available, 9049.4775);
+  account.updatePrices({ MSFT: 96 });
+  assert.equal(account.snapshot().orders.length, 1);
+  account.updatePrices({ MSFT: 94 });
+  assert.equal(account.snapshot().orders.length, 0);
+  assert.equal(account.snapshot().positions[0].entry, 94);
+  assert.equal(account.snapshot().positions[0].size, 10);
+});
+
+test('partial take profits and stop losses remain independent and never over-close', () => {
+  const account = new PaperAccount();
+  account.updatePrices({ MSFT: 100 });
+  account.order('MSFT', 'Buy', 1000);
+  account.quickSl('MSFT', 90, 100, 'Buy', 10);
+  account.quickTp('MSFT', 110, 25, 'Buy', 10);
+  account.quickTp('MSFT', 120, 25, 'Buy', 10);
+  assert.equal(account.snapshot().orders.filter(o => o.stopType === 'PartialTakeProfit').length, 2);
+  account.updatePrices({ MSFT: 111 });
+  assert.equal(account.snapshot().positions[0].size, 7.5);
+  assert.equal(account.snapshot().positions[0].sl, 90);
+  account.updatePrices({ MSFT: 89 });
+  assert.equal(account.snapshot().positions.length, 0);
+  assert.equal(account.snapshot().orders.length, 0);
+  assert.deepEqual(account.snapshot().closedPnl.map(p => p.qty), [7.5, 2.5]);
+});
 import { PaperAccount } from '../web/src/demo/paper.mjs';
 
 test('opening, repricing and closing affect only this visitor account, including fees', () => {

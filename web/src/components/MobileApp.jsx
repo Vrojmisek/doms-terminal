@@ -1,11 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CandlestickChart, Newspaper, Settings, Wallet } from 'lucide-react';
-import { sizesFor, useData, useUi } from '../store.js';
-import { fmtSize, fmtUsd } from '../format.js';
+import { useData, useUi } from '../store.js';
+import { fmtUsd } from '../format.js';
 import { HelpButton } from './WelcomeDialog.jsx';
 import { NewsFeed } from './NewsFeed.jsx';
 import { ChartPane } from './ChartGrid.jsx';
 import { AccountPanel } from './AccountPanel.jsx';
+import { WatchButton, WatchlistOverlay } from './WatchlistOverlay.jsx';
 
 /** Compact header: account, connection, clock. */
 function MobileTop() {
@@ -33,28 +34,12 @@ function MobileTop() {
         <span>{demo.market==='live' ? 'Hyperliquid' : 'data · pauza'}</span>
       </span>
       <b className="m-clock">{now.toLocaleTimeString('cs-CZ', { hour12: false })}</b>
+      <WatchButton />
       <HelpButton />
       <button className="icon-button" aria-label="Nastavení" onClick={() => useUi.getState().setSettingsOpen(true)}>
         <Settings size={18} />
       </button>
     </header>
-  );
-}
-
-/** Size used by the chart's Long/Short buttons. */
-function MobileSizes({ symbol }) {
-  const quickSizes = useUi((s) => s.quickSizes);
-  const shown = useUi((s) => sizesFor(s, symbol));
-  const size = useUi((s) => s.size);
-  const setSize = useUi((s) => s.setSize);
-  return (
-    <div className="m-sizes segmented" role="radiogroup" aria-label="Velikost pro tlačítka u grafu">
-      {quickSizes.map((s, i) => (
-        <button key={i} role="radio" aria-checked={size === s} className={size === s ? 'on' : ''} onClick={() => setSize(s)}>
-          ${fmtSize(shown[i] ?? s)}
-        </button>
-      ))}
-    </div>
   );
 }
 
@@ -64,6 +49,7 @@ export function MobileApp() {
   const symbol = useUi((s) => s.charts[s.active]?.symbol);
   const positions = useData((s) => s.positions.length);
   const newsCount = useData((s) => s.news.length);
+  const watchOpen = useUi(s => s.watchOpen);
   const seenNews = useRef(newsCount);
   const [unseen, setUnseen] = useState(0);
 
@@ -88,18 +74,18 @@ export function MobileApp() {
   return (
     <div className="m-app">
       <MobileTop />
-      <main className="m-main">
+      <main className={`m-main ${watchOpen ? 'watch-open' : ''}`}>
         {/* Kept mounted (hidden) so switching tabs is instant and the chart keeps its data. */}
         <section className="m-view" hidden={tab !== 'news'}>
           <NewsFeed />
         </section>
         <section className="m-view m-chart" hidden={tab !== 'chart'}>
-          <MobileSizes symbol={symbol} />
-          <ChartPane index={active} visible={tab === 'chart'} />
+          <ChartPane index={active} visible={tab === 'chart' && !watchOpen} />
         </section>
         <section className="m-view" hidden={tab !== 'account'}>
           <AccountPanel />
         </section>
+        <WatchlistOverlay onSelect={() => setTab('chart')} />
       </main>
       <nav className="m-tabs" aria-label="Sekce">
         <button className={tab === 'news' ? 'on' : ''} onClick={() => setTab('news')}>

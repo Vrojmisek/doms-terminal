@@ -18,5 +18,6 @@ for (const [path, metadata] of Object.entries(lock.packages)) {
   for (const name of files) blocks.push(`${name}\n${await readFile(resolve(folder, name), 'utf8')}`);
 }
 await mkdir(resolve(root, 'web/public/licenses'), { recursive: true });
-await writeFile(resolve(root, 'web/public/licenses/THIRD_PARTY_NOTICES.txt'), blocks.join('\n\n') + '\n');
+const notice = blocks.join('\n\n').replace(/\r\n/g, '\n').trimEnd();
+await writeFile(resolve(root, 'web/public/licenses/THIRD_PARTY_NOTICES.txt'), notice + '\n');
 console.log('Bundled production dependency licence texts.');

@@ -59,6 +59,30 @@ export function getPositionSplitSls(orders, position) {
   return matched;
 }
 
+/** Active native PartialTakeProfit orders belonging to `position`, sorted closest to market first. */
+export function getPositionSplitTps(orders, position) {
+  if (!position || !Array.isArray(orders) || !orders.length) return [];
+  const closingSide = position.side === 'Buy' ? 'Sell' : 'Buy';
+  const posIdx = Number(position.positionIdx || 0);
+  const posSize = Number(position.size) || 0;
+  const matched = [];
+  for (const o of orders) {
+    if (!o || o.symbol !== position.symbol) continue;
+    if (o.stopType !== 'PartialTakeProfit') continue;
+    if (!ACTIVE_STATUSES.has(o.status)) continue;
+    if (o.side !== closingSide) continue;
+    if (o.positionIdx != null && Number(o.positionIdx) !== posIdx) continue;
+    if (!(o.triggerPrice > 0)) continue;
+    const qtyStr = String(o.leavesQty || o.qty || '');
+    const qtyNum = Number(qtyStr) || 0;
+    const livePct = posSize > 0 ? (qtyNum / posSize) * 100 : 0;
+    matched.push({ ...o, qtyStr, qtyNum, livePct });
+  }
+  const isLong = position.side === 'Buy';
+  matched.sort((a, b) => (isLong ? a.triggerPrice - b.triggerPrice : b.triggerPrice - a.triggerPrice));
+  return matched;
+}
+
 /** Computes live coverage of `position` by active SL orders (never relying on stale local percentages). */
 export function computeSlCoverage(position, splitSls, market) {
   const posSize = Number(position?.size) || 0;

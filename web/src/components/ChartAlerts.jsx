@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { LineStyle } from 'lightweight-charts';
-import { Bell, BellOff, Crosshair, Minus, SlidersHorizontal, Target, X } from 'lucide-react';
-import { useData } from '../store.js';
-import { addAlert, clearAlerts, closePosition, moveAlert, removeAlert, setTpSl, setQuickSl } from '../server.js';
-import { baseOf, fmtPct, fmtPrice, fmtUsd } from '../format.js';
+import { Bell, BellOff, Crosshair, Minus, ShieldAlert, SlidersHorizontal, X } from 'lucide-react';
+import { useData, useUi } from '../store.js';
+import { addAlert, cancelSplitSl, cancelSplitTp, clearAlerts, closePosition, moveAlert, removeAlert, setTpSl, setQuickSl, setQuickTp } from '../server.js';
+import { baseOf, fmtCloseAction, fmtPct, fmtPrice, fmtUsd } from '../format.js';
+import { computeSlCoverage, getPositionSplitSls, getPositionSplitTps } from '../splitSl.js';
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 /** Rounds a chart price to the market's tick size. */
@@ -158,7 +159,7 @@ function AlertContent({ seriesRef, boxRef, symbol, theme }) {
  * Right-click menu on the chart: alert at the clicked price, TP/SL there, close 25–100 %.
  * On phones a long press opens it (browsers send contextmenu for it).
  */
-export function ChartMenu({ seriesRef, boxRef, symbol, onNewLevel, onManageLevels }) {
+export function ChartMenu({ seriesRef, boxRef, symbol, onNewLevel, onManageLevels, onEditLevel }) {
   const [menu, setMenu] = useState(null); // { x, y, price }
   const ref = useRef(null);
   const round = useTick(symbol);
@@ -167,6 +168,9 @@ export function ChartMenu({ seriesRef, boxRef, symbol, onNewLevel, onManageLevel
   const canTrade = useData((s) => s.connected && s.settings.canTrade);
   const alertCount = useData((s) => s.alerts.filter((a) => a.symbol === symbol).length);
   const slBusy = useData((s) => Boolean(s.pending[`${symbol}:splitSl`]));
+  const tpBusy = useData((s) => Boolean(s.pending[`${symbol}:splitTp`]));
+  const orders = useData((s) => (menu ? s.orders : null));
+  const market = useData((s) => s.marketsBySymbol?.[symbol]);
 
   useEffect(() => {
     const box = boxRef.current;
@@ -178,9 +182,20 @@ export function ChartMenu({ seriesRef, boxRef, symbol, onNewLevel, onManageLevel
       if (!(p > 0)) return;
       setMenu({ x: e.clientX - r.left, y: e.clientY - r.top, w: r.width, h: r.height, price: round(p) });
     };
+    const onLevelMenu = (e) => {
+      const level = useUi.getState().levels.find(l => l.id === e.detail?.id && l.symbol === symbol);
+      if (!level) return;
+      const r = box.getBoundingClientRect();
+      setMenu({ x: e.detail.clientX - r.left, y: e.detail.clientY - r.top, w: r.width, h: r.height,
+        price: level.price, levelId: level.id, trigger: e.detail.trigger });
+    };
     box.addEventListener('contextmenu', onMenu);
-    return () => box.removeEventListener('contextmenu', onMenu);
-  }, [boxRef, seriesRef, round]);
+    box.addEventListener('chart:level-menu', onLevelMenu);
+    return () => {
+      box.removeEventListener('contextmenu', onMenu);
+      box.removeEventListener('chart:level-menu', onLevelMenu);
+    };
+  }, [boxRef, seriesRef, round, symbol]);
 
   useEffect(() => setMenu(null), [symbol]);
 
@@ -189,6 +204,7 @@ export function ChartMenu({ seriesRef, boxRef, symbol, onNewLevel, onManageLevel
     const close = (e) => {
       if (e.type === 'keydown' && e.key !== 'Escape') return;
       if ((e.type === 'pointerdown' || e.type === 'wheel') && ref.current?.contains(e.target)) return;
+      if (e.type === 'keydown') menu.trigger?.focus({ preventScroll: true });
       setMenu(null);
     };
     window.addEventListener('pointerdown', close, true);
@@ -203,44 +219,95 @@ export function ChartMenu({ seriesRef, boxRef, symbol, onNewLevel, onManageLevel
     };
   }, [menu]);
 
-  // Keep the menu inside the chart.
+  // Show the menu in a bottom corner, away from where the user clicked, so it does not
+  // cover the price action: click on the right half -> bottom left, otherwise bottom right
+  // (next to the price axis). A dashed marker keeps the clicked price visible meanwhile.
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el || !menu) return;
-    const left = Math.max(4, Math.min(menu.x, menu.w - el.offsetWidth - 4));
-    const top = Math.max(4, Math.min(menu.y, menu.h - el.offsetHeight - 4));
+    const box = boxRef.current;
+    const axisW = box?.querySelector('tr td:last-child')?.offsetWidth || 70;
+    const axisH = box?.querySelector('tr:last-child')?.offsetHeight || 28;
+    const right = menu.x < menu.w / 2;
+    const left = right ? Math.max(4, menu.w - axisW - el.offsetWidth - 6) : 6;
+    const top = Math.max(4, menu.h - axisH - el.offsetHeight - 6);
     el.style.transform = `translate(${left}px, ${top}px)`;
     el.style.visibility = 'visible';
+    if (menu.levelId) el.querySelector('button')?.focus({ preventScroll: true });
   }, [menu]);
 
   if (!menu) return null;
   const p = menu.price;
+  const marker = <div className="cm-marker" style={{ top: Math.round(menu.y) }} aria-hidden="true" />;
   const run = (fn) => () => {
+    menu.trigger?.focus({ preventScroll: true });
     fn();
     setMenu(null);
   };
 
+  if (menu.levelId) return (<>
+    {marker}
+    <div ref={ref} className="chart-menu level-menu" role="menu" aria-label="Vodorovná čára"
+      onContextMenu={(e) => e.preventDefault()}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault(); e.stopPropagation();
+          menu.trigger?.focus({ preventScroll: true }); setMenu(null);
+        } else if (e.key === 'Tab') {
+          menu.trigger?.focus({ preventScroll: true }); setMenu(null);
+        } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
+          e.preventDefault();
+          const items = [...ref.current.querySelectorAll('button:not(:disabled)')];
+          const i = items.indexOf(document.activeElement);
+          const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : (i + (e.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length;
+          items[next]?.focus({ preventScroll: true });
+        }
+      }}>
+      <div className="cm-head"><Minus size={13} /> {baseOf(symbol)} {fmtPrice(p)}</div>
+      <button type="button" className="cm-item alert" role="menuitem" tabIndex={-1} onClick={run(() => addAlert(symbol, p))}>
+        <Bell size={14} /> Přidat cenový alert
+      </button>
+      <button type="button" className="cm-item" role="menuitem" tabIndex={-1} onClick={run(() => onEditLevel?.(menu.levelId))}>
+        <SlidersHorizontal size={14} /> Upravit čáru
+      </button>
+      <button type="button" className="cm-item" role="menuitem" tabIndex={-1} onClick={run(() => {
+        useUi.getState().removeLevel(menu.levelId);
+        boxRef.current?.parentElement.querySelector('.level-tool')?.focus({ preventScroll: true });
+      })}>
+        <X size={14} /> Smazat čáru
+      </button>
+    </div>
+  </>);
+
   let tpsl = null;
   if (position) {
     const long = position.side === 'Buy';
-    const above = live ? p > live : null;
-    const kind = above == null ? null : above === long ? 'tp' : 'sl';
     const pnl = (p - position.entry) * position.size * (long ? 1 : -1);
+    const validTp = Number.isFinite(live) && (long ? p > live : p < live);
     const validSl = Number.isFinite(live) && (long ? p < live : p > live);
+    const splits = getPositionSplitSls(orders || [], position);
+    const splitTps = getPositionSplitTps(orders || [], position);
+    const coverage = computeSlCoverage(position, splits, market);
     tpsl = (
       <>
         <div className="cm-sep" />
         <div className="cm-label">
           Pozice {long ? 'LONG' : 'SHORT'} {position.sizeStr}
+          {coverage.incomplete && <span className="cm-warn"> · SL kryje jen {Math.round(coverage.coveragePct)} %</span>}
         </div>
-        {kind === 'tp' && (
-          <button className="cm-item tp" disabled={!canTrade} onClick={run(() => setTpSl(symbol, { tp: p }))}>
-            <Target size={14} />
-            <span>{position.tp ? 'Posunout take profit sem' : 'Take profit sem'}</span>
-            <span className={`cm-aside ${pnl >= 0 ? 'up' : 'down'}`}>{fmtUsd(pnl)}</span>
-          </button>
-        )}
-        <div className="cm-row cm-stop-row" role="group" aria-label={`Stop loss na ${fmtPrice(p)}`}>
+        <div className={`cm-row cm-tp-row ${validTp ? '' : 'cm-row-off'}`} role="group" aria-label={`Take profit na ${fmtPrice(p)}`}>
+          <span>Take profit</span>
+          {[25, 50, 75, 100].map((pct) => (
+            <button type="button" key={pct} className="cm-pct"
+              disabled={!canTrade || tpBusy || !validTp}
+              aria-label={`Dát take profit ${pct} % pozice na ${fmtPrice(p)}`}
+              title={validTp ? `TP ${pct} % pozice na ${fmtPrice(p)} · odhad ${fmtUsd(pnl * (pct / 100))}` : `TP musí být ${long ? 'nad' : 'pod'} aktuální cenou`}
+              onClick={run(() => setQuickTp(symbol, p, pct, position))}>
+              {pct}%
+            </button>
+          ))}
+        </div>
+        <div className={`cm-row cm-stop-row ${validSl ? '' : 'cm-row-off'}`} role="group" aria-label={`Stop loss na ${fmtPrice(p)}`}>
           <span>Stop loss</span>
           {[25, 50, 75, 100].map((pct) => (
             <button type="button" key={pct} className="cm-pct"
@@ -252,6 +319,11 @@ export function ChartMenu({ seriesRef, boxRef, symbol, onNewLevel, onManageLevel
             </button>
           ))}
         </div>
+        <button className="cm-item" disabled={!canTrade || slBusy} onClick={run(() => boxRef.current?.dispatchEvent(new CustomEvent('chart:open-split-sl', { detail: { symbol } })))}>
+          <ShieldAlert size={14} />
+          <span>{splits.length ? 'Upravit stop loss…' : 'Spravovat stop loss…'}</span>
+          <span className="cm-aside">{splits.length ? `${splits.length} části` : position.sl ? fmtPrice(position.sl) : 'není'}</span>
+        </button>
         {position.tp ? (
           <button className="cm-item" disabled={!canTrade} onClick={run(() => setTpSl(symbol, { tp: null }))}>
             <X size={14} />
@@ -259,6 +331,13 @@ export function ChartMenu({ seriesRef, boxRef, symbol, onNewLevel, onManageLevel
             <span className="cm-aside">{fmtPrice(position.tp)}</span>
           </button>
         ) : null}
+        {splitTps.map((o, i) => (
+          <button key={o.orderId} className="cm-item cm-split-cancel" disabled={!canTrade || tpBusy} onClick={run(() => cancelSplitTp(symbol, o.orderId))}>
+            <X size={14} />
+            <span>Zrušit TP {i + 1}</span>
+            <span className="cm-aside">{fmtPrice(o.triggerPrice)} · {o.qtyStr}</span>
+          </button>
+        ))}
         {position.sl ? (
           <button className="cm-item" disabled={!canTrade} onClick={run(() => setTpSl(symbol, { sl: null }))}>
             <X size={14} />
@@ -266,10 +345,18 @@ export function ChartMenu({ seriesRef, boxRef, symbol, onNewLevel, onManageLevel
             <span className="cm-aside">{fmtPrice(position.sl)}</span>
           </button>
         ) : null}
-        <div className="cm-row">
-          <span>Zavřít trhem</span>
+        {splits.map((o, i) => (
+          <button key={o.orderId} className="cm-item cm-split-cancel" disabled={!canTrade || slBusy} onClick={run(() => cancelSplitSl(symbol, o.orderId))}>
+            <X size={14} />
+            <span>Zrušit SL {i + 1}</span>
+            <span className="cm-aside">{fmtPrice(o.triggerPrice)} · {o.qtyStr}</span>
+          </button>
+        ))}
+        <div className="cm-sep" />
+        <div className="cm-row cm-close-row" role="group" aria-label="Zavřít pozici trhem">
+          <span>Zavřít · market</span>
           {[25, 50, 75, 100].map((pct) => (
-            <button key={pct} className="cm-pct" disabled={!canTrade} onClick={run(() => closePosition(symbol, pct))}>
+            <button key={pct} className="cm-pct" disabled={!canTrade} onClick={run(() => closePosition(symbol, pct))} title={fmtCloseAction(pct)} aria-label={fmtCloseAction(pct)}>
               {pct}%
             </button>
           ))}
@@ -279,7 +366,8 @@ export function ChartMenu({ seriesRef, boxRef, symbol, onNewLevel, onManageLevel
   }
 
   const dist = live ? ((p - live) / live) * 100 : null;
-  return (
+  return (<>
+    {marker}
     <div ref={ref} className="chart-menu" role="menu" onContextMenu={(e) => e.preventDefault()}>
       <div className="cm-head">
         <Crosshair size={13} />
@@ -308,5 +396,5 @@ export function ChartMenu({ seriesRef, boxRef, symbol, onNewLevel, onManageLevel
       )}
       {tpsl}
     </div>
-  );
+  </>);
 }

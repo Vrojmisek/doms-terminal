@@ -11,6 +11,8 @@ export function fmtUsd(v, digits = 2) {
 /** 100 -> "100", 1000 -> "1k", 2500 -> "2.5k" */
 export const fmtSize = (usd) => (usd >= 1000 ? `${+(usd / 1000).toFixed(2)}k` : String(usd));
 
+export const fmtCloseAction = (pct) => `Zavřít ${pct} % trhem`;
+
 export function fmtPct(v) {
   if (v == null || !Number.isFinite(v)) return '–';
   return `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`;

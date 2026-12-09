@@ -1,5 +1,13 @@
 # Validation — 2026-12-06
 
+## 2026-12-09 · interface sync with 0.1.26
+
+- The public edition adds the updated chart controls, Watchlist, browser-local limits and partial take profits, and a local PnL download with trade origins. The hourly funding display reads the existing public Hyperliquid ticker response. The private desktop source supplied the presentation and workflow reference.
+- Unit tests cover resting limits, margin reservation, independent partial TP/SL, funding normalization on the eight allowed markets, and watchlist thresholds on completed, contiguous candles. Browser checks cover chart limit placement and cancellation, two-tab isolation, partial TP, local PnL JSON, watchlist interval changes, search and mobile chart controls. Browser requests remain same-origin GET with no credentials or order submissions.
+- The screenshots use live public market data. A separate live-data smoke check covered the MSFT 15-minute chart, its minute preview from the news feed, funding, a watchlist chart and an independent virtual position.
+
+## 2026-12-06 · live public market data
+
 Current scope: actual public trade[XYZ] equity-perpetual data from Hyperliquid, virtual USD trading with 1×–10× leverage, a fictional news arrival each minute in repeating cycles, larger DEMO badge, welcome/tutorial dialog, original terminal layout, and portfolio order n8n → DOMS Terminal → REKTPLEB with Wake Alerts removed.
 
 Review bases: public commit 83614dfb12b0a6d1a3b32cadedc5c780299e63f1; portfolio commit cff2626bd14712ee77dddc264a1cd1e27e14c44f. The selected agent implemented and reviewed the work without additional agents. The private application and installed desktop were not changed or restarted; no private keys, balances, history or real orders were used.

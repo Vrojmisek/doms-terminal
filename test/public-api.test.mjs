@@ -24,7 +24,8 @@ test('real quotes and OHLC come only from the fixed Hyperliquid public info requ
     const body = JSON.parse(options.body);
     if (body.type === 'metaAndAssetCtxs') {
       assert.deepEqual(body, {type:'metaAndAssetCtxs',dex:'xyz'});
-      return Response.json([{universe:['AAPL','MSFT','NVDA','AMZN','GOOGL','META','TSLA','IBM'].map(s=>({name:'xyz:'+s}))}, Array.from({length:8},(_,i)=>({markPx:String(123.45+i),prevDayPx:'100'}))]);
+      const symbols = ['AAPL','MSFT','NVDA','AMZN','GOOGL','META','TSLA','IBM','UNLISTED'];
+      return Response.json([{universe:symbols.map(s=>({name:'xyz:'+s}))}, symbols.map((_,i)=>({markPx:String(123.45+i),prevDayPx:'100',funding:['0.00005','-0.0001','',null,'Infinity',0][i] ?? (i === 8 ? '0.5' : null)}))]);
     }
     assert.equal(body.type, 'candleSnapshot');
     assert.equal(body.req.coin, 'xyz:MSFT');
@@ -39,6 +40,7 @@ test('real quotes and OHLC come only from the fixed Hyperliquid public info requ
   assert.deepEqual(Object.keys(data.prices), ['AAPL','MSFT','NVDA','AMZN','GOOGL','META','TSLA','IBM']);
   assert.equal(data.prices.AAPL[0], 123.45);
   assert.ok(Math.abs(data.prices.AAPL[1]-23.45)<1e-8);
+  assert.deepEqual(data.funding, { AAPL: 0.00005, MSFT: -0.0001, META: 0 });
   const again = await handlePublicApi(new Request('https://demo.test/api/tickers'), upstream);
   assert.equal((await again.json()).at, data.at);
   assert.equal(calls, 1, 'nearby visitors share a short quote cache without renewing quote time');

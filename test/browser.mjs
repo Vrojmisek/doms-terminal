@@ -1,6 +1,6 @@
 import { chromium, expect } from '@playwright/test';
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 const origin = process.env.DEMO_TEST_ORIGIN || 'http://127.0.0.1:5188';
@@ -20,14 +20,16 @@ async function prepare(context) {
   await context.route('**/api/news', (route) => route.fulfill({ contentType: 'application/xml', body: rss }));
   await context.route('**/api/tickers', async route => {
     const at=await route.request().frame().evaluate(()=>Date.now());
-    await route.fulfill({json:{mode:'live-equity-perps',source:'Hyperliquid · trade[XYZ]',at,prices:{AAPL:[225,1.1],MSFT:[450,.6],NVDA:[140,2],AMZN:[254,.2],GOOGL:[286,.8],META:[624,.9],TSLA:[414,1.2],IBM:[272,.3]}}});
+    await route.fulfill({json:{mode:'live-equity-perps',source:'Hyperliquid · trade[XYZ]',at,prices:{AAPL:[225,1.1],MSFT:[450,.6],NVDA:[140,2],AMZN:[254,.2],GOOGL:[286,.8],META:[624,.9],TSLA:[414,1.2],IBM:[272,.3]},funding:{AAPL:0.00005,MSFT:-0.0001}}});
   });
   await context.route('**/api/kline?**', async route => {
     const now=await route.request().frame().evaluate(()=>Date.now());
-    const symbol=new URL(route.request().url()).searchParams.get('symbol');
+    const query=new URL(route.request().url()).searchParams;
+    const symbol=query.get('symbol');
     const price={AAPL:225,MSFT:450,NVDA:140,AMZN:254,GOOGL:286,META:624,TSLA:414,IBM:272}[symbol];
-    const end=Math.floor(now/900000)*900;
-    await route.fulfill({json:[{time:end-1800,open:price-2,high:price+1,low:price-3,close:price-1,volume:120},{time:end-900,open:price-1,high:price+2,low:price-2,close:price+1,volume:200},{time:end,open:price+1,high:price+2,low:price-1,close:price,volume:80}]});
+    const step=(Number(query.get('interval')) || 1440)*60;
+    const end=Math.floor(now/(step*1000))*step;
+    await route.fulfill({json:[{time:end-2*step,open:price-2,high:price+1,low:price-3,close:price-1,volume:120},{time:end-step,open:price-1,high:price+2,low:price-2,close:price+1,volume:200},{time:end,open:price+1,high:price+2,low:price-1,close:price,volume:80}]});
   });
   context.on('page', (page) => page.on('pageerror', (e) => errors.push(e.message)));
 }
@@ -44,6 +46,7 @@ try {
   await expect(page.locator('.demo-bar')).toHaveCount(0);
   assert.equal((await page.locator('.topbar').boundingBox()).y, 0);
   await expect(page.locator('canvas').first()).toBeVisible();
+  await expect(page.locator('.chart-funding')).toContainText('+0.0050 %');
   await expect(page.getByText('Federal Reserve Board: fixture release', { exact: true })).toBeVisible();
   await expect(page.getByText('Unsafe link', { exact: true })).toHaveCount(0);
   await expect(page.locator('.wallet')).toContainText('$10,000.00');
@@ -52,6 +55,13 @@ try {
   await expect(page.locator('.account tbody tr')).toHaveCount(1);
   await expect(page.locator('.account tbody')).toContainText('Long');
   await expect(page.locator('.account tbody')).toContainText('5×');
+  const chart = page.getByRole('region', { name: 'Graf AAPL', exact: true });
+  await expect(page.locator('.chart-loading')).toHaveCount(0);
+  await chart.click({ button: 'right', position: { x: 220, y: 58 } });
+  await page.getByRole('button', { name: /Dát take profit 50 %/ }).click();
+  await page.getByRole('tab', { name: /Čekající/ }).click();
+  await expect(page.locator('.account tbody')).toContainText('PartialTakeProfit');
+  await page.getByRole('tab', { name: /Pozice/ }).click();
   checks.push('First simulated trade opens and updates the local wallet');
   // A second tab, in the same browser profile, must still have its own empty account.
   const second = await context.newPage();
@@ -67,6 +77,45 @@ try {
   await page.getByRole('tab', { name: /Historie/ }).click();
   await expect(page.locator('.account tbody tr')).toHaveCount(2);
   checks.push('Partial and full close create local trade history');
+  await page.getByRole('tab', { name: 'PnL', exact: true }).click();
+  await page.getByRole('button', { name: 'Otevřít přehled' }).click();
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export JSON' }).click();
+  const exported = JSON.parse(await readFile(await (await downloadPromise).path(), 'utf8'));
+  assert.equal(exported.mode, 'paper');
+  assert.equal(exported.trades.length, 2);
+  assert.ok(exported.trades.every(trade => trade.originKind === 'news' && trade.origin.title && trade.fee > 0));
+  await page.keyboard.press('Escape');
+  checks.push('Chart partial take profit and local PnL JSON preserve virtual history and news attribution');
+
+  await chart.click({ modifiers: ['Control'], position: { x: 220, y: 58 } });
+  const limit = page.getByRole('dialog', { name: 'Virtuální limitní vstup' });
+  await limit.getByLabel('Velikost příkazu (USD)').fill('250');
+  await limit.getByRole('button', { name: 'Zadat Short' }).click();
+  await page.getByRole('tab', { name: /Čekající/ }).click();
+  await expect(page.locator('.account tbody')).toContainText('Limit');
+  await page.locator('.account tbody tr').getByRole('button').last().click();
+  await expect(page.locator('.account tbody tr')).toHaveCount(0);
+  checks.push('Ctrl-click places and cancels a resting chart limit without a network write');
+
+  await page.getByRole('button', { name: 'Přidat do watchlistu', exact: true }).click();
+  await page.getByRole('button', { name: 'Watchlist', exact: true }).click();
+  const watch = page.getByRole('dialog', { name: 'Watchlist', exact: true });
+  await expect(watch.locator('.wl-cell[data-symbol="AAPL"] canvas').first()).toBeVisible();
+  await watch.getByRole('button', { name: 'Přidat akcii', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Hledat akcii' }).fill('MSFT');
+  await page.getByRole('option', { name: /MSFT/ }).click();
+  await watch.getByRole('radio', { name: '5m', exact: true }).click();
+  await expect(watch.locator('.wl-cell')).toHaveCount(2);
+  await expect(watch.locator('.wl-chart-status')).toHaveCount(0);
+  await expect(page.locator('.news-title').first()).toBeVisible();
+  await watch.getByRole('button', { name: 'Zavřít watchlist' }).click();
+  await expect(chart).toBeVisible();
+  await chart.press('m');
+  await expect(page.getByRole('textbox', { name: 'Hledat akcii' })).toHaveValue('m');
+  await page.keyboard.press('Escape');
+  checks.push('Watchlist charts use the selected interval, and chart typing seeds equity search');
+
   await page.getByRole('button', { name: 'Nastavení', exact: true }).click();
   await page.getByRole('button', { name: 'Obnovit účet', exact: true }).click();
   await page.getByRole('button', { name: 'Potvrdit reset účtu', exact: true }).click();
@@ -94,7 +143,8 @@ try {
   await page.getByRole('button', {name:'Spustit akciové demo'}).click();
   await expect(page.locator('.wallet')).toContainText('$10,000.00');
   await expect(page.locator('.account tbody tr')).toHaveCount(0);
-  assert.equal(await page.evaluate(() => Object.keys(localStorage).some((k) => /account|secret|key/i.test(k))), false);
+  assert.equal(await page.evaluate(() => Object.keys(localStorage).some((k) => /account|secret|key/i.test(k)) || /closedPnl|balance|wallet/.test(localStorage.getItem('doms-equity-demo-ui'))), false);
+  await expect(page.locator('.watch-count')).toHaveText('2');
   checks.push('Reload discards positions; account and credentials are not persisted');
   const firstHeadline=await page.locator('.news-title').first().innerText();
   const arrivals=[];
@@ -132,9 +182,12 @@ try {
   await phone.getByRole('button', {name:'Spustit akciové demo'}).click();
   await expect(phone.getByRole('button',{name:'Long AAPL za 250 USD',exact:true}).first()).toBeEnabled();
   await phone.getByRole('button', { name: 'Long AAPL za 250 USD', exact: true }).first().click();
+  await phone.getByRole('button', { name: 'Graf', exact: true }).click();
+  await expect(phone.locator('.chart-quick-actions').getByRole('button', { name: 'Short AAPL za 1000 USD' })).toBeInViewport({ ratio: 1 });
+  await expect(phone.getByRole('radio', { name: '1D', exact: true })).toBeInViewport({ ratio: 1 });
   await phone.screenshot({ path: fileURLToPath(new URL('demo-mobile.png', artifacts)) });
   assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
-  checks.push('Mobile viewport supports opening a trade with no page overflow');
+  checks.push('Mobile viewport shows all chart trade presets and intervals without clipping');
   await mobile.close();
   checks.push('Public market data uses same-origin GET requests; welcome is dismissible and replayable');
   assert.deepEqual(errors, []);

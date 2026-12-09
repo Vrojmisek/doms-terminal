@@ -8,7 +8,7 @@ Browser order → local PaperAccount → positions and wallet in this tab's memo
 
 The browser reads real public Hyperliquid market data through three read-only routes:
 
-- GET `/api/tickers` → allowlisted equity-perpetual mark prices, marked `live-equity-perps`.
+- GET `/api/tickers` → allowlisted equity-perpetual mark prices and published funding rates, marked `live-equity-perps`.
 - GET `/api/kline?symbol=…&interval=…` → up to 240 actual trade candles, with allowlisted stock contracts and intervals.
 - GET `/api/news` → one fixed Federal Reserve Board RSS feed.
 
@@ -22,6 +22,7 @@ Production response headers restrict scripts, fonts and network connections to t
 - No registration, wallet connection, deposits, withdrawals or credential input exists. UI preferences and annotations may be stored locally; clear site data to remove them.
 - The model checks public quote age before a trade and pauses after 15 seconds without fresh data. It does not substitute generated prices. Browser background throttling can delay stops and alerts.
 - Hosting and public data providers may log ordinary service requests. Trades are not uploaded.
+- Chart limits, partial take profits and stop losses run in the same local account. The watchlist reads existing public candles using the same endpoint. PnL export downloads a local JSON file of virtual trades and their news attribution without an upload.
 - Allowlist scans and browser tests do not constitute a penetration test or external certification.
 - Do not add a generic proxy, real trading SDK, private backend URL or secrets without reviewing this boundary again.
 

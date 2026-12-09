@@ -24,8 +24,8 @@ Open **http://127.0.0.1:5188**. Windows users can run `Otevrit-demo.cmd`. Stop w
 
 1. Start with **10,000 virtual USD** in an independent account for this tab.
 2. Select AAPL, MSFT or NVDA from a headline, or use Ctrl+K to search eight equity-linked perpetuals by ticker or company name.
-3. Choose virtual leverage from 1× to 10× and try a Long or Short for 250 USD. The amount is notional exposure; leverage changes the required virtual margin. Follow the position and virtual PnL. Right-click a chart price for an alert or stop loss; positions support partial closes and TP/SL.
-4. Review History, switch between one, two or four charts, and try the percentage ruler. Phones have News / Chart / Positions tabs.
+3. Choose virtual leverage from 1× to 10× and try a Long or Short for 250 USD from a headline or chart. Leverage changes the required virtual margin. Ctrl-click a chart price for a resting virtual limit. Right-click to set a price alert or a partial take profit or stop loss.
+4. Star a symbol and open the watchlist for live minicharts and unusual price and volume alerts. Review virtual PnL by trade origin and download the local history as JSON. Phones have News / Chart / Positions tabs.
 5. Reset in Settings → Accounts. Reloading also clears the account and history.
 
 ## Data and simulation limits
@@ -35,7 +35,7 @@ Open **http://127.0.0.1:5188**. Windows users can run `Otevrit-demo.cmd`. Stop w
 - **Company scenarios and their editorial sources are fictional**, each labelled **FIKTIVNÍ**. Three appear initially; a new randomly selected story arrives every minute for as long as the page runs. Sixteen topics are shuffled into repeating cycles, including results, AI launches and business updates. The test-news button adds one immediately. The stories do not move real market prices, and are not attributed to Bloomberg or Yahoo. AAPL/MSFT attached to macro headlines are practice instruments, not stocks detected in the source.
 - If RSS fails, labelled scenarios and previously loaded headlines remain available. A visible status reports the outage and retries within five minutes.
 
-The move beside a headline starts when it is loaded, not at publication, and is not historical performance. Orders fill immediately at the displayed public mark price, with **0.055%** on entry and exit, fractional quantities and **virtual leverage from 1× to 10×**. Short positions are a simplified local demonstration. Liquidity, borrowing, funding, slippage, exchange maintenance margin and execution queues are not modelled. Liquidation is a simplified local margin-loss limit. Stops and alerts run only while the page is running; browser background throttling can delay them. This is a software demonstration, not a broker execution model.
+The move beside a headline starts with the quote captured when the demo loads it. Quick orders fill at the current public mark price. Chart limits wait for an eligible quote in the current tab. The model uses fractional quantities, **0.055%** on entry and exit and **virtual leverage from 1× to 10×**. The chart shows Hyperliquid's published hourly funding for reference, with no transfer in the simulation. Liquidation uses a simplified margin-loss limit. Stops and watchlist alerts run while the page is open. Browser background throttling can delay them.
 
 Account state exists only in tab memory. Browser storage contains UI preferences, chart levels and layout, not credentials or balances. There is no registration or application analytics; hosting and RSS providers may keep normal operational logs.
 

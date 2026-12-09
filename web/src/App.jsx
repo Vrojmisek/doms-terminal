@@ -15,6 +15,7 @@ import { SettingsDialog } from './components/SettingsDialog.jsx';
 import { PnlDashboard } from './components/PnlDashboard.jsx';
 import { MobileApp } from './components/MobileApp.jsx';
 import { WelcomeDialog } from './components/WelcomeDialog.jsx';
+import { WatchlistOverlay } from './components/WatchlistOverlay.jsx';
 
 const MOBILE_QUERY = '(max-width: 820px)';
 
@@ -86,6 +87,7 @@ function Terminal() {
   const theme = useUi((s) => s.theme);
   const newsScale = useUi((s) => s.newsScale);
   const tradeScale = useUi((s) => s.tradeScale);
+  const watchOpen = useUi((s) => s.watchOpen);
 
   useEffect(() => connect(), []);
   useEffect(() => {
@@ -112,15 +114,18 @@ function Terminal() {
           </Panel>
           <ResizeHandle />
           <Panel minSize={30} order={2}>
-            <PanelGroup direction="vertical" autoSaveId="nt-right">
-              <Panel defaultSize={64} minSize={25} order={1}>
-                <ChartGrid />
-              </Panel>
-              <ResizeHandle direction="vertical" />
-              <Panel defaultSize={36} minSize={12} order={2}>
-                <AccountPanel />
-              </Panel>
-            </PanelGroup>
+            <div className={`workspace-right ${watchOpen ? 'watch-open' : ''}`}>
+              <PanelGroup direction="vertical" autoSaveId="nt-right">
+                <Panel defaultSize={64} minSize={25} order={1}>
+                  <ChartGrid />
+                </Panel>
+                <ResizeHandle direction="vertical" />
+                <Panel defaultSize={36} minSize={12} order={2}>
+                  <AccountPanel />
+                </Panel>
+              </PanelGroup>
+              <WatchlistOverlay />
+            </div>
           </Panel>
         </PanelGroup>
         <StatusBar />

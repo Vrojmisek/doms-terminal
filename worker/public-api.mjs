@@ -50,13 +50,16 @@ export async function handlePublicApi(request,upstream=globalThis.fetch) {
       const data=await cached(upstream,'quotes',5,async()=>{
         const raw=await info(upstream,{type:'metaAndAssetCtxs',dex:'xyz'});
         if (!Array.isArray(raw?.[0]?.universe) || !Array.isArray(raw?.[1])) throw new Error('Invalid quotes');
+        const funding={};
         const prices=Object.fromEntries(MARKETS.map(m=>{
           const index=raw[0].universe.findIndex(asset=>asset.name===m.exchangeSymbol && !asset.isDelisted);
           const context=raw[1][index], price=Number(context?.markPx), previous=Number(context?.prevDayPx);
           if (!positive(price) || !positive(previous)) throw new Error('Incomplete quotes');
+          const value=context.funding;
+          if ((typeof value==='number' || (typeof value==='string' && value.trim())) && Number.isFinite(Number(value))) funding[m.symbol]=Number(value);
           return [m.symbol,[price,(price/previous-1)*100]];
         }));
-        return {mode:'live-equity-perps',source:'Hyperliquid · trade[XYZ]',at:Date.now(),prices};
+        return {mode:'live-equity-perps',source:'Hyperliquid · trade[XYZ]',at:Date.now(),prices,funding};
       });
       return json(data,200,5);
     }

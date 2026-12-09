@@ -1,8 +1,9 @@
-import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { motion, useReducedMotion } from 'motion/react';
 import { Search, Star } from 'lucide-react';
 import { useData, useUi } from '../store.js';
+import { addWatch } from '../server.js';
 import { fmtPct, fmtPrice } from '../format.js';
 import { isPickerMarket, searchPickerMarkets as search } from '../picker-markets.js';
 
@@ -54,6 +55,7 @@ const Row = React.memo(function Row({ market, index, selected, favorite, price, 
 export function CoinPicker() {
   const reducedMotion = useReducedMotion();
   const picker = useUi((s) => s.picker);
+  const seed = useUi((s) => s.pickerSeed);
   const closePicker = useUi((s) => s.closePicker);
   const setChart = useUi((s) => s.setChart);
   const favorites = useUi((s) => s.favorites);
@@ -67,16 +69,18 @@ export function CoinPicker() {
   const deferred = useDeferredValue(query);
   const [sel, setSel] = useState(0);
   const listRef = useRef(null);
+  const inputRef = useRef(null);
+  const returnFocus = useRef(null);
 
   // Prices are read once per opening: the list should not re-render on every tick.
   const prices = useMemo(() => (open ? useData.getState().prices : {}), [open]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (open) {
-      setQuery('');
+      setQuery(seed);
       setSel(0);
     }
-  }, [open]);
+  }, [open, picker, seed]);
 
   const rows = useMemo(() => {
     const bySymbol = new Map(markets.map((m) => [m.symbol, m]));
@@ -109,7 +113,8 @@ export function CoinPicker() {
   }, [sel]);
 
   const pick = useCallback((symbol) => {
-    setChart(picker, { symbol });
+    if (picker === 'watch') addWatch(symbol);
+    else setChart(picker, { symbol });
     closePicker();
   }, [setChart, picker, closePicker]);
 
@@ -135,15 +140,29 @@ export function CoinPicker() {
     <Dialog.Root open={open} onOpenChange={(o) => !o && closePicker()}>
       <Dialog.Portal>
         <Dialog.Overlay className="picker-overlay" />
-        <Dialog.Content className="picker-content picker" aria-describedby={undefined} onKeyDown={onKeyDown}>
+        <Dialog.Content
+          className="picker-content picker"
+          aria-describedby={undefined}
+          onKeyDown={onKeyDown}
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            returnFocus.current = document.activeElement;
+            inputRef.current?.focus();
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            returnFocus.current?.focus({ preventScroll: true });
+          }}
+        >
           <Dialog.Title className="sr-only">Vybrat akcii</Dialog.Title>
           <div className="picker-search">
             <Search size={20} />
             <input
-              autoFocus
+              ref={inputRef}
+              aria-label="Hledat akcii"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Hledat coin – sol, pepe, wif…"
+              placeholder="Hledat akcii – MSFT, Apple, NVIDIA…"
               spellCheck={false}
               autoComplete="off"
             />
@@ -187,7 +206,7 @@ export function CoinPicker() {
               <kbd>Ctrl</kbd>
               <kbd>K</kbd> otevřít kdykoli
             </span>
-            <span className="picker-target">graf {picker != null ? picker + 1 : ''}</span>
+            <span className="picker-target">{picker === 'watch' ? 'do watchlistu' : `graf ${picker != null ? picker + 1 : ''}`}</span>
           </div>
         </Dialog.Content>
       </Dialog.Portal>

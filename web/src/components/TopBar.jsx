@@ -16,6 +16,7 @@ import {
   Square,
 } from 'lucide-react';
 import { HelpButton } from './WelcomeDialog.jsx';
+import { WatchButton } from './WatchlistOverlay.jsx';
 import { send, addScenario } from '../server.js';
 import { useData, useUi } from '../store.js';
 import { fmtSize, fmtUsd } from '../format.js';
@@ -183,6 +184,7 @@ export function TopBar() {
         DOM´s <b>Terminal</b><span className="env demo-badge" title="Virtuální účet · 10 000 USD · žádné skutečné příkazy">DEMO</span>
       </div>
 
+      <WatchButton />
       <div className="topbar-spacer" />
 
       <SizeControl />

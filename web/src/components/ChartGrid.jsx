@@ -2,15 +2,19 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createChart, CrosshairMode, LineStyle, LineType } from 'lightweight-charts';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Panel, PanelGroup } from 'react-resizable-panels';
-import { BarChart2, Check, ChevronDown, Maximize2, Minimize2 } from 'lucide-react';
+import { BarChart2, Check, ChevronDown, Maximize2, Minimize2, Star } from 'lucide-react';
 import { ResizeHandle } from './ResizeHandle.jsx';
 import { PositionLayer } from './ChartPosition.jsx';
 import { AlertLayer } from './ChartAlerts.jsx';
 import { ChartLevels } from './ChartLevels.jsx';
 import { ChartRuler } from './ChartRuler.jsx';
+import { ChartLimitEntry, ChartLimitOrders } from './ChartLimitEntry.jsx';
+import { TradeGroup } from './TradeGroup.jsx';
+import { ChartFunding } from './ChartFunding.jsx';
 import { useData, useUi } from '../store.js';
-import { order, subscribe, loadHistory } from '../server.js';
-import { baseOf, fmtPct, fmtPrice, fmtSize } from '../format.js';
+import { subscribe, loadHistory, toggleWatch } from '../server.js';
+import { baseOf, fmtPct, fmtPrice } from '../format.js';
+import { roundToTick } from '../splitSl.js';
 
 function ChartQuote({ symbol }) {
   const price = useData((s) => s.prices[symbol]?.[0]);
@@ -21,31 +25,14 @@ function ChartQuote({ symbol }) {
   </>;
 }
 
-function ChartActions({ symbol }) {
-  const canTrade = useData((s) => s.connected && s.settings.canTrade);
-  const usd = useUi((s) => s.size);
-  const busyL = useData((s) => Boolean(s.pending[`${symbol}:Buy:${usd}`]));
-  const busyS = useData((s) => Boolean(s.pending[`${symbol}:Sell:${usd}`]));
-  return (
-    <div className="chart-actions">
-      <button
-        className="trade long"
-        disabled={!canTrade || busyL}
-        onClick={() => order(symbol, 'Buy', usd)}
-        aria-label={`Long ${baseOf(symbol)} za ${usd} USD`}
-      >
-        {busyL ? '…' : `Long ${fmtSize(usd)}`}
-      </button>
-      <button
-        className="trade short"
-        disabled={!canTrade || busyS}
-        onClick={() => order(symbol, 'Sell', usd)}
-        aria-label={`Short ${baseOf(symbol)} za ${usd} USD`}
-      >
-        {busyS ? '…' : `Short ${fmtSize(usd)}`}
-      </button>
-    </div>
-  );
+function WatchStar({ symbol }) {
+  const watched = useUi((s) => s.watchlist.symbols.includes(symbol));
+  const full = useUi((s) => s.watchlist.symbols.length >= 8);
+  const label = watched ? 'Odebrat z watchlistu' : full ? 'Watchlist je plný' : 'Přidat do watchlistu';
+  return <button type="button" className={`icon-button watch-star ${watched ? 'on' : ''}`} aria-label={label} title={label}
+    aria-pressed={watched} disabled={!watched && full} onClick={() => toggleWatch(symbol)}>
+    <Star size={14} fill={watched ? 'currentColor' : 'none'} />
+  </button>;
 }
 
 const INTERVALS = [
@@ -126,7 +113,7 @@ function VolumeMenu({ value, onChange, source, onSource }) {
   );
 }
 
-function themeColors() {
+export function themeColors() {
   const css = getComputedStyle(document.documentElement);
   const v = (name) => css.getPropertyValue(name).trim();
   return {
@@ -192,11 +179,59 @@ export function ChartPane({ index, visible = true }) {
   const seriesRef = useRef(null);
   const volRef = useRef(null); // volume series (bars or area), null when off
   const barsRef = useRef([]); // loaded bars, so the volume can be redrawn when its style changes
+  const plottedKey = useRef(null);
   const colorsRef = useRef(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [reload, setReload] = useState(0);
   const [ready, setReady] = useState(false); // chart exists -> overlays may use it
+  const [limitEntry, setLimitEntry] = useState(null);
+  const limitPress = useRef(null);
+
+  useEffect(() => {
+    setLimitEntry(null);
+    limitPress.current = null;
+  }, [symbol, interval]);
+
+  const handleChartKey = (event) => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.repeat ||
+        event.ctrlKey || event.altKey || event.metaKey || !/^[a-z0-9]$/i.test(event.key)) return;
+    event.preventDefault();
+    openPicker(index, event.key);
+  };
+
+  const handleChartPress = (event) => {
+    limitPress.current = null;
+    if (event.button !== 0 || event.pointerType !== 'mouse') return;
+    event.currentTarget.focus({ preventScroll: true });
+    if (!event.ctrlKey || event.altKey || event.metaKey || event.shiftKey ||
+        !chartRef.current || plottedKey.current !== `${symbol}:${interval}` ||
+        !barsRef.current.length || !market?.tickSize) return;
+    const { left, top } = event.currentTarget.getBoundingClientRect();
+    const { width, height } = chartRef.current.paneSize();
+    const x = event.clientX - left;
+    const y = event.clientY - top;
+    if (x < 0 || y < 0 || x >= width || y >= height) return;
+    const price = roundToTick(seriesRef.current.coordinateToPrice(y), market.tickSize);
+    if (!(price > 0)) return;
+    // Suppress the chart library's mouse gesture when reserving this click for the order form.
+    event.preventDefault();
+    setActive(index);
+    limitPress.current = { price, tickSize: market.tickSize, symbol, interval, x: event.clientX, y: event.clientY };
+  };
+
+  const cancelLimitPress = () => { limitPress.current = null; };
+  const movedFromPress = (event) => {
+    const start = limitPress.current;
+    return start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 5;
+  };
+  const handleChartClick = (event) => {
+    const entry = limitPress.current;
+    const dragged = movedFromPress(event);
+    cancelLimitPress();
+    if (entry?.symbol === symbol && entry.interval === interval && !dragged && event.ctrlKey &&
+        !event.altKey && !event.metaKey && !event.shiftKey && event.button === 0) setLimitEntry(entry);
+  };
 
   useEffect(() => {
     const c = createChart(boxRef.current, {
@@ -216,6 +251,7 @@ export function ChartPane({ index, visible = true }) {
       setReady(false);
       c.remove();
       chartRef.current = null;
+      seriesRef.current = null;
     };
   }, []);
 
@@ -291,7 +327,7 @@ export function ChartPane({ index, visible = true }) {
   }, [volume, theme]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(drawVolume, [volSource]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // History via REST, live bars via the server socket.
+  // Load history, then merge candle updates from the public poller.
   useEffect(() => {
     let cancelled = false;
     let historyLoading = true;
@@ -300,6 +336,7 @@ export function ChartPane({ index, visible = true }) {
     const received = new Map();
     const pending = new Map();
     const cacheKey = `${symbol}:${interval}`;
+    plottedKey.current = cacheKey;
     const cached = historyCache.get(cacheKey);
     const preview = cached && Date.now() - cached.at < HISTORY_PREVIEW_MS ? cached.bars.slice() : [];
     setLoading(true);
@@ -310,7 +347,7 @@ export function ChartPane({ index, visible = true }) {
     const secondsChart = interval.startsWith('s');
     chartRef.current.applyOptions({ timeScale: { secondsVisible: secondsChart, barSpacing: secondsChart ? 5 : 6 } });
     // A manually dragged/zoomed price axis switches auto-scale off and keeps the old coin's
-    // price range (BTC 44 000 on a SOL chart = empty chart). New coin or interval -> fit again.
+    // A previous instrument's price range can hide the new candles. Fit again on a symbol or interval change.
     const fitNewCoin = () => {
       const c = chartRef.current;
       if (!c) return;
@@ -411,6 +448,7 @@ export function ChartPane({ index, visible = true }) {
           <ChevronDown size={14} />
         </button>
         <ChartQuote symbol={symbol} />
+        <WatchStar symbol={symbol} />
         <div className="intervals" role="radiogroup" aria-label="Interval">
           {INTERVALS.map(([v, label]) => (
             <button
@@ -426,8 +464,6 @@ export function ChartPane({ index, visible = true }) {
         </div>
         <VolumeMenu value={volume} onChange={(v) => setPref({ volume: v })} source={volSource} onSource={(v) => setPref({ volSource: v })} />
         </div>
-        <ChartActions symbol={symbol} />
-
         <button
           ref={expandButtonRef}
           className="icon-button chart-expand"
@@ -439,16 +475,40 @@ export function ChartPane({ index, visible = true }) {
           {expanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
         </button>
       </div>
-
+      <div className="chart-quick-actions">
+        <TradeGroup symbol={symbol} side="Buy" />
+        <TradeGroup symbol={symbol} side="Sell" />
+      </div>
       <div className="chart-body">
-        <div className="chart-canvas" ref={boxRef} />
+        <div
+          className="chart-canvas"
+          ref={boxRef}
+          tabIndex={0}
+          role="region"
+          aria-label={`Graf ${symbol}`}
+          aria-description="Psaním vyhledáš akcii. Ctrl a levý klik otevře limitní příkaz."
+          onKeyDown={handleChartKey}
+          onPointerDownCapture={handleChartPress}
+          onPointerMoveCapture={(event) => { if (movedFromPress(event)) cancelLimitPress(); }}
+          onPointerLeave={cancelLimitPress}
+          onPointerCancel={cancelLimitPress}
+          onClick={handleChartClick}
+        />
+        <ChartFunding symbol={symbol} />
         {ready && <AlertLayer key={`alerts:${symbol}`} seriesRef={seriesRef} boxRef={boxRef} symbol={symbol} theme={theme} />}
         {ready && <PositionLayer key={`position:${symbol}`} chartRef={chartRef} seriesRef={seriesRef} boxRef={boxRef} symbol={symbol} theme={theme} />}
         {ready && <ChartLevels key={symbol} chartRef={chartRef} seriesRef={seriesRef} boxRef={boxRef} symbol={symbol} />}
         {ready && <ChartRuler chartRef={chartRef} seriesRef={seriesRef} boxRef={boxRef} symbol={symbol} interval={interval} />}
+        {ready && <ChartLimitOrders symbol={symbol} seriesRef={seriesRef} theme={theme} />}
         {loading && <div className="chart-loading">{barsRef.current.length ? 'Aktualizuji' : 'Načítám'} {baseOf(symbol)}…</div>}
         {loadError && <button className="chart-retry" onClick={() => setReload((n) => n + 1)}>Historie se nenačetla · Zkusit znovu</button>}
       </div>
+      {limitEntry?.symbol === symbol && limitEntry.interval === interval &&
+        <ChartLimitEntry
+          entry={limitEntry}
+          triggerRef={boxRef}
+          onClose={() => setLimitEntry((current) => current === limitEntry ? null : current)}
+        />}
     </div>
   );
 }

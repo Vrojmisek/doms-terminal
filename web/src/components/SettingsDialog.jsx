@@ -245,6 +245,8 @@ function AppearanceTab() {
 const SHORTCUTS = [
   [['Ctrl', 'K'], 'Vybrat akcii pro aktivní graf'],
   [['/'], 'Vybrat akcii pro aktivní graf'],
+  [['A–Z'], 'Začít hledat akcii přímo v aktivním grafu'],
+  [['Ctrl', 'klik'], 'Zadat virtuální limit na ceně v grafu'],
   [['↑', '↓', 'Enter'], 'Pohyb a výběr v seznamu akcií'],
   [['Ctrl', ','], 'Otevřít nastavení'],
   [['Esc'], 'Zavřít okno'],

@@ -15,6 +15,8 @@ export const useData = create(() => ({
   closedPnl: [],
   wallet: null,
   prices: {},
+  funding: {},
+  watchHot: {},
   metrics: {}, // round trips in ms, measured by the server
   localRtt: null, // browser <-> local server
   pending: {}, // "SYMBOL:Side" | "SYMBOL:close" | "order:<id>" -> request id
@@ -74,6 +76,10 @@ export const useUi = create(
       favorites: ['AAPL', 'MSFT', 'NVDA'],
       recent: [],
       picker: null, // chart index the coin picker is choosing for, or null
+      pickerSeed: '',
+      watchOpen: false,
+      watchInterval: '15',
+      watchlist: { symbols: [], sensitivity: 'normal' },
       accountTab: 'positions',
 
       setTheme: (theme) => set({ theme }),
@@ -107,8 +113,10 @@ export const useUi = create(
         set((s) => ({
           favorites: s.favorites.includes(symbol) ? s.favorites.filter((x) => x !== symbol) : [...s.favorites, symbol],
         })),
-      openPicker: (index) => set({ picker: index, active: index }),
-      closePicker: () => set({ picker: null }),
+      openPicker: (index, pickerSeed = '') => set({ picker: index, pickerSeed, active: index }),
+      openWatchPicker: () => set({ picker: 'watch', pickerSeed: '' }),
+      closePicker: () => set({ picker: null, pickerSeed: '' }),
+      setWatchOpen: (watchOpen) => set({ watchOpen }),
     }),
     {
       name: 'doms-equity-demo-ui',
@@ -137,7 +145,11 @@ export const useUi = create(
         clearedAt,
         volume,
         volSource,
+        watchInterval,
+        watchlist,
       }) => ({
+        watchInterval,
+        watchlist,
         levels,
         volume,
         volSource,

@@ -3,6 +3,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { ArrowDownRight, ArrowUpRight, BarChart3, Maximize2, X } from 'lucide-react';
 import { useData, useUi } from '../store.js';
 import { baseOf, fmtPct, fmtPrice } from '../format.js';
+import { PnlExport } from './PnlExport.jsx';
 
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
@@ -43,6 +44,29 @@ const SIDES = [
   ['short', 'Short'],
 ];
 
+const ORIGINS = [
+  ['all', 'Vše'],
+  ['news', 'Ze zprávy'],
+  ['watchlist', 'Z watchlistu'],
+  ['manual', 'Bez zprávy'],
+  ['unknown', 'Neurčeno'],
+];
+/** Count mixed positions with a news origin in the same group as the first recorded source. */
+// Opened from a watchlist pump/dump item ('wl:' ids) counts separately from real headlines.
+const originGroup = (o) => {
+  if (!o) return 'unknown';
+  const fromFeed = o.status === 'mixed' || o.status === 'news';
+  if (fromFeed && String(o.news?.newsId || '').startsWith('wl:')) return 'watchlist';
+  return fromFeed ? 'news' : o.status;
+};
+
+function useOrigins() {
+  const closed = useData(s => s.closedPnl);
+  return useMemo(() => ({ data: { origins: Object.fromEntries(closed.map(trade => [trade.id, {
+    status: trade.originKind === 'watchlist' ? 'news' : trade.originKind ?? 'manual', news: trade.origin,
+  }])) } }), [closed]);
+}
+
 /** Width of an element, kept current. */
 function useWidth() {
   const ref = useRef(null);
@@ -80,7 +104,7 @@ const axisMoney = (v) => {
 
 // ---------------------------------------------------------------- statistics
 
-function useStats(period, side) {
+function useStats(period, side, origin = 'all', origins = null) {
   const all = useData((s) => s.closedPnl);
   return useMemo(() => {
     const now = Date.now();
@@ -89,6 +113,7 @@ function useStats(period, side) {
     const from = today - (days - 1) * DAY;
     const trades = all
       .filter((c) => c.time >= from && (side === 'all' || c.direction === side))
+      .filter((c) => origin === 'all' || originGroup(origins?.[c.id]) === origin)
       .sort((a, b) => a.time - b.time);
 
     // Buckets: hours for "today", days otherwise.
@@ -153,7 +178,100 @@ function useStats(period, side) {
       activeDays: activeDays.length,
       coins: [...byCoin.values()].sort((a, b) => b.pnl - a.pnl),
     };
-  }, [all, period, side]);
+  }, [all, period, side, origin, origins]);
+}
+
+/** News-driven vs. other trades over the same period and direction, plus a per-source split. */
+function OriginCompare({ trades, origins, trackingSince }) {
+  const groups = useMemo(() => {
+    const make = () => ({ n: 0, pnl: 0, wins: 0, react: 0, reactN: 0 });
+    const g = { news: make(), watchlist: make(), manual: make(), unknown: make() };
+    const sources = new Map();
+    for (const c of trades) {
+      const o = origins[c.id];
+      const k = originGroup(o);
+      const r = g[k];
+      r.n += 1;
+      r.pnl += c.pnl;
+      if (c.pnl > 0) r.wins += 1;
+      if (k === 'news' && o.news) {
+        if (Number.isFinite(o.news.reactionMs)) {
+          r.react += o.news.reactionMs;
+          r.reactN += 1;
+        }
+        const name = o.news.source || 'Neznámý zdroj';
+        const s = sources.get(name) || { name, n: 0, pnl: 0, wins: 0 };
+        s.n += 1;
+        s.pnl += c.pnl;
+        if (c.pnl > 0) s.wins += 1;
+        sources.set(name, s);
+      }
+    }
+    return { g, sources: [...sources.values()].sort((a, b) => b.n - a.n) };
+  }, [trades, origins]);
+  const since = trackingSince ? new Date(trackingSince).toLocaleString('cs-CZ', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : null;
+  const rate = (r) => (r.n ? `${Math.round((r.wins / r.n) * 100)} %` : '–');
+  const rows = [
+    ['news', 'Ze zprávy', groups.g.news],
+    ...(groups.g.watchlist.n ? [['watchlist', 'Z watchlistu', groups.g.watchlist]] : []),
+    ['manual', 'Bez zprávy', groups.g.manual],
+    ['unknown', 'Neurčeno', groups.g.unknown],
+  ];
+  return (
+    <section className="pd-card">
+      <h3>
+        Ze zpráv vs. bez zprávy
+        {since && <span className="pd-h-aside">sledováno od {since}</span>}
+      </h3>
+      <div className="pd-origin">
+        {rows.map(([k, label, r]) => (
+          <div key={k} className={`pd-origin-cell ${k}`}>
+            <span className="pd-origin-label">{label}</span>
+            <b className={tone(r.pnl)}>{r.n ? money(r.pnl) : '–'}</b>
+            <span className="pd-origin-sub">
+              {r.n} obch. · úspěšnost {rate(r)}
+              {k === 'news' && r.reactN ? ` · reakce ⌀ ${(r.react / r.reactN / 1000).toFixed(1)} s` : ''}
+            </span>
+          </div>
+        ))}
+      </div>
+      {groups.sources.length > 0 && (
+        <div className="pd-origin-sources">
+          {groups.sources.map((s) => (
+            <span key={s.name} className="pd-origin-source">
+              {s.name} <b className={tone(s.pnl)}>{money(s.pnl)}</b> <small>{s.n}× · {rate(s)}</small>
+            </span>
+          ))}
+        </div>
+      )}
+      <p className="pd-origin-note">
+        Za „ze zprávy“ se počítá jen obchod otevřený tlačítky přímo u té zprávy; tlačítka u upozornění z watchlistu se počítají zvlášť. Zdroj se určuje při vstupu do virtuální pozice.
+      </p>
+    </section>
+  );
+}
+
+function OriginCell({ o }) {
+  if (!o || o.status === 'unknown') return <span className="muted" title="Otevřeno před začátkem sledování nebo nejde ověřit">–</span>;
+  if (o.status === 'manual') return <span className="pd-origin-none">Bez zprávy</span>;
+  const n = o.news || {};
+  const title = n.title || '';
+  const text = title.length > 70 ? `${title.slice(0, 68)}…` : title;
+  const react = Number.isFinite(n.reactionMs) ? `+${(n.reactionMs / 1000).toFixed(1)} s` : null;
+  return (
+    <span className="pd-origin-news" title={`${n.source || ''}: ${title}${o.status === 'mixed' ? ` (pozice má vstupy z více zdrojů)` : ''}`}>
+      <span className="pd-origin-src">{n.source || 'Zpráva'}</span>
+      {n.link ? (
+        <a href={n.link} target="_blank" rel="noreferrer noopener">
+          {text}
+        </a>
+      ) : (
+        <span>{text}</span>
+      )}
+      {react && <small className="mono">{react}</small>}
+      {o.status === 'mixed' && <small>část</small>}
+    </span>
+  );
 }
 
 // ---------------------------------------------------------------- charts
@@ -372,7 +490,7 @@ function CoinBars({ stats, selected, onSelect }) {
   );
 }
 
-function TradeList({ trades, maxAbs }) {
+function TradeList({ trades, maxAbs, origins }) {
   const [sort, setSort] = useState('time');
   const [limit, setLimit] = useState(100);
   const showOnActive = useUi((s) => s.showOnActive);
@@ -409,6 +527,7 @@ function TradeList({ trades, maxAbs }) {
               <th className="num">Velikost</th>
               <th className="num">Poplatky</th>
               <th className="num">PnL</th>
+              <th>Zpráva</th>
             </tr>
           </thead>
           <tbody>
@@ -448,6 +567,7 @@ function TradeList({ trades, maxAbs }) {
                       <b className={tone(c.pnl)}>{money(c.pnl)}</b>
                     </span>
                   </td>
+                  <td className="pd-origin-td">{origins ? <OriginCell o={origins[c.id]} /> : <span className="muted">…</span>}</td>
                 </tr>
               );
             })}
@@ -493,11 +613,15 @@ function Dashboard() {
   const [side, setSide] = useState('all');
   const [day, setDay] = useState(null);
   const [coin, setCoin] = useState(null);
-  const stats = useStats(period, side);
+  const [origin, setOrigin] = useState('all');
+  const originsState = useOrigins();
+  const origins = originsState.data?.origins || null;
+  const base = useStats(period, side);
+  const stats = useStats(period, side, origins ? origin : 'all', origins);
   useEffect(() => {
     setDay(null);
     setCoin(null);
-  }, [period, side]);
+  }, [period, side, origin]);
 
   const size = stats.hourly ? HOUR : DAY;
   const listed = stats.trades.filter((c) => (day == null || (c.time >= day && c.time < day + size)) && (!coin || c.symbol === coin));
@@ -512,10 +636,12 @@ function Dashboard() {
         </Dialog.Title>
         <Segmented options={PERIODS} value={period} onChange={setPeriod} label="Období" />
         <Segmented options={SIDES} value={side} onChange={setSide} label="Směr" />
-        <span className="pd-note">Virtuální obchody, PnL po modelových poplatcích · jen do obnovení stránky</span>
+        {origins && <Segmented options={ORIGINS} value={origin} onChange={setOrigin} label="Původ obchodu" />}
+        <span className="pd-note">Uzavřené virtuální obchody · PnL po poplatcích</span>
       </header>
 
       <div className="pd-scroll">
+        <PnlExport />
         <section className="pd-hero">
           <div className="pd-hero-main">
             <span className="pd-hero-label">Čistý zisk / ztráta</span>
@@ -562,6 +688,7 @@ function Dashboard() {
           <div className="pd-empty big">V tomto období žádné uzavřené obchody.</div>
         ) : (
           <>
+            {origins && base.n > 0 && <OriginCompare trades={base.trades} origins={origins} trackingSince={originsState.data.trackingSince} />}
             <section className="pd-card">
               <h3>Vývoj zisku</h3>
               <EquityChart stats={stats} />
@@ -581,7 +708,7 @@ function Dashboard() {
               </section>
               <section className="pd-card">
                 <h3>
-                  Podle coinu
+                  Podle akcie
                   {coin && (
                     <button className="pd-chip" onClick={() => setCoin(null)}>
                       {baseOf(coin)} <X size={12} />
@@ -604,7 +731,7 @@ function Dashboard() {
                   </button>
                 )}
               </h3>
-              <TradeList trades={listed} maxAbs={maxAbs} />
+              <TradeList trades={listed} maxAbs={maxAbs} origins={origins} />
             </section>
           </>
         )}
