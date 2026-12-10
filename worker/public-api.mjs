@@ -2,6 +2,8 @@
 import { MARKETS, INTERVAL_SECONDS } from '../web/src/demo/market.mjs';
 export const SYMBOLS = MARKETS.map((m) => m.symbol);
 const INTERVALS = { 1:'1m', 5:'5m', 15:'15m', 60:'1h', 240:'4h', D:'1d' };
+// The live terminal loads 3,000 bars and pages back; Hyperliquid keeps the latest 5,000 candles.
+const INITIAL_BARS = 2000, OLDER_BARS = 1000;
 const HEADERS = { 'X-Content-Type-Options':'nosniff', 'Referrer-Policy':'no-referrer',
   'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'", 'X-Frame-Options':'DENY' };
 const json = (body,status=200,ttl=0) => new Response(JSON.stringify(body),{status,headers:{...HEADERS,'Content-Type':'application/json; charset=utf-8','Cache-Control':ttl?`public, max-age=${ttl}`:'no-store'}});
@@ -50,30 +52,46 @@ export async function handlePublicApi(request,upstream=globalThis.fetch) {
       const data=await cached(upstream,'quotes',5,async()=>{
         const raw=await info(upstream,{type:'metaAndAssetCtxs',dex:'xyz'});
         if (!Array.isArray(raw?.[0]?.universe) || !Array.isArray(raw?.[1])) throw new Error('Invalid quotes');
-        const funding={};
+        const funding={}, volume={};
         const prices=Object.fromEntries(MARKETS.map(m=>{
           const index=raw[0].universe.findIndex(asset=>asset.name===m.exchangeSymbol && !asset.isDelisted);
           const context=raw[1][index], price=Number(context?.markPx), previous=Number(context?.prevDayPx);
           if (!positive(price) || !positive(previous)) throw new Error('Incomplete quotes');
           const value=context.funding;
+          const traded=Number(context.dayNtlVlm);
+          if (Number.isFinite(traded) && traded>=0) volume[m.symbol]=traded;
           if ((typeof value==='number' || (typeof value==='string' && value.trim())) && Number.isFinite(Number(value))) funding[m.symbol]=Number(value);
           return [m.symbol,[price,(price/previous-1)*100]];
         }));
-        return {mode:'live-equity-perps',source:'Hyperliquid · trade[XYZ]',at:Date.now(),prices,funding};
+        return {mode:'live-equity-perps',source:'Hyperliquid · trade[XYZ]',at:Date.now(),prices,funding,volume};
       });
       return json(data,200,5);
     }
-    if (path==='/api/kline' && [...url.searchParams.keys()].length===2 && SYMBOLS.includes(url.searchParams.get('symbol')) && Object.hasOwn(INTERVALS,url.searchParams.get('interval'))) {
-      const symbol=url.searchParams.get('symbol'), interval=url.searchParams.get('interval');
-      const data=await cached(upstream,`${symbol}:${interval}`,10,async()=>{
-        const now=Date.now(), step=INTERVAL_SECONDS[interval]*1000;
-        const raw=await info(upstream,{type:'candleSnapshot',req:{coin:MARKETS.find(m=>m.symbol===symbol).exchangeSymbol,interval:INTERVALS[interval],startTime:Math.floor(now/step)*step-239*step,endTime:now}});
-        if (!Array.isArray(raw) || !raw.length || raw.length>5000) throw new Error('Invalid candles');
+    if (path==='/api/kline') {
+      // symbol + interval, plus either end=<unix s> (older page for scroll-back) or recent=1 (poller tail).
+      const params=url.searchParams, keys=[...params.keys()];
+      const symbol=params.get('symbol'), interval=params.get('interval');
+      const end=params.has('end') ? Number(params.get('end')) : null;
+      const recent=params.get('recent')==='1';
+      const extra=keys.filter(k=>k!=='symbol' && k!=='interval');
+      const valid=SYMBOLS.includes(symbol) && Object.hasOwn(INTERVALS,interval) && new Set(keys).size===keys.length &&
+        (extra.length===0 || (extra.length===1 && ((extra[0]==='end' && Number.isSafeInteger(end) && end>1_500_000_000 && end<4_000_000_000) || (extra[0]==='recent' && recent))));
+      if (!valid) return json({error:'Unknown demo resource'},404);
+      const step=INTERVAL_SECONDS[interval]*1000;
+      const count=end!=null ? OLDER_BARS : recent ? 3 : INITIAL_BARS;
+      const key=end!=null ? `${symbol}:${interval}:end:${Math.floor(end*1000/step)}` : `${symbol}:${interval}:${recent?'tail':'full'}`;
+      const ttl=end!=null ? 600 : 10;
+      const data=await cached(upstream,key,ttl,async()=>{
+        const top=end!=null ? Math.floor(end*1000/step)*step-step : Math.floor(Date.now()/step)*step;
+        const raw=await info(upstream,{type:'candleSnapshot',req:{coin:MARKETS.find(m=>m.symbol===symbol).exchangeSymbol,interval:INTERVALS[interval],startTime:top-(count-1)*step,endTime:end!=null ? top+step-1 : Date.now()}});
+        if (!Array.isArray(raw) || raw.length>5000) throw new Error('Invalid candles');
+        if (!raw.length && end==null) throw new Error('Invalid candles');
         const bars=raw.map(c=>({time:Number(c.t)/1000,open:Number(c.o),high:Number(c.h),low:Number(c.l),close:Number(c.c),volume:Number(c.v)}));
         if (bars.some(b=>!Number.isSafeInteger(b.time) || b.time<=0 || ![b.open,b.high,b.low,b.close].every(positive) || !Number.isFinite(b.volume) || b.volume<0 || b.high<Math.max(b.open,b.close,b.low) || b.low>Math.min(b.open,b.close,b.high))) throw new Error('Invalid OHLC');
-        return [...new Map(bars.sort((a,b)=>a.time-b.time).map(b=>[b.time,b])).values()].slice(-240);
+        const sorted=[...new Map(bars.sort((a,b)=>a.time-b.time).map(b=>[b.time,b])).values()];
+        return (end!=null ? sorted.filter(b=>b.time<end) : sorted).slice(-count);
       });
-      return json(data,200,10);
+      return json(data,200,ttl);
     }
     if (path==='/api/news' && !url.search) {
       const response=await upstream('https://www.federalreserve.gov/feeds/press_all.xml',{method:'GET',credentials:'omit',redirect:'manual',headers:{Accept:'application/rss+xml, application/xml'},signal:AbortSignal.timeout(7000),cf:{cacheEverything:true,cacheTtl:300}});

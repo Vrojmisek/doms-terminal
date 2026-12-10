@@ -5,7 +5,8 @@ import * as Slider from '@radix-ui/react-slider';
 import * as Switch from '@radix-ui/react-switch';
 import { AlertTriangle, CheckCircle2, Keyboard, Link2, Palette, SlidersHorizontal, X, XCircle } from 'lucide-react';
 import { useData, useUi } from '../store.js';
-import { send, resetDemo } from '../server.js';
+import { send, resetDemo, setNewsSound } from '../server.js';
+import { WatchSoundSelect } from './WatchlistOverlay.jsx';
 import { QuickSizeInput, THEMES } from './TopBar.jsx';
 import { LEVERAGE_OPTIONS } from '../demo/paper.mjs';
 
@@ -108,12 +109,52 @@ function SlippageInput({ value, onChange }) {
   );
 }
 
+const DAILY_LOSS_PRESETS = [0, 50, 100, 250, 500];
+
+function DailyLossInput({ value, onChange }) {
+  const [draft, setDraft] = React.useState(value > 0 ? String(value) : '');
+  React.useEffect(() => setDraft(value > 0 ? String(value) : ''), [value]);
+  const commit = () => {
+    const clean = draft.trim();
+    if (!clean) { onChange(0); return; }
+    const v = Math.round(Number(clean));
+    if (v >= 0 && v <= 100_000) onChange(v);
+    else setDraft(value > 0 ? String(value) : '');
+  };
+  return (
+    <div className="slippage">
+      <div className="segmented">
+        {DAILY_LOSS_PRESETS.map((p) => (
+          <button key={p} type="button" className={value === p ? 'on' : ''} onClick={() => onChange(p)}>
+            {p === 0 ? 'Vyp' : `${p}`}
+          </button>
+        ))}
+      </div>
+      <span className="quick-size-input">
+        $
+        <input
+          inputMode="numeric"
+          placeholder="0"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value.replace(/[^0-9]/g, ''))}
+          onBlur={commit}
+          onKeyDown={(e) => e.key === 'Enter' && commit()}
+          aria-label="Vlastní denní limit ztráty v USD"
+        />
+      </span>
+    </div>
+  );
+}
+
 function TradingTab() {
   const settings = useData((s) => s.settings);
   const quickSizes = useUi((s) => s.quickSizes);
   const sound = useUi((s) => s.sound);
-  const setSound = useUi((s) => s.setSound);
   const orderType = useUi((s) => s.orderType);
+  const showTodayPill = useUi((s) => s.showTodayPill);
+  const dailyLossLimit = useUi((s) => s.dailyLossLimit);
+  const lossStreakWarn = useUi((s) => s.lossStreakWarn);
+  const cooldownMin = useUi((s) => s.cooldownMin);
   const slippage = useUi((s) => s.slippage);
   const setPref = useUi((s) => s.setPref);
   return (
@@ -169,8 +210,53 @@ function TradingTab() {
             <SlippageInput value={slippage} onChange={(v) => setPref({ slippage: v })} />
           </Row>
         )}
-        <Row label="Zvuk nové zprávy">
-          <Toggle checked={sound} onChange={setSound} label="Zvuk nové zprávy" />
+        <Row label="Zvuk nové zprávy" hint="Vypnutím ztlumíš i zvuk watchlistu. Virtuální cenové alerty se ukazují jako oznámení.">
+          <Toggle checked={sound} onChange={setNewsSound} label="Zvuk nové zprávy" />
+        </Row>
+        <Row label="Zvuk watchlistu" hint="Pro upozornění na neobvyklý pohyb akcií z watchlistu. Výběrem si zvuk přehraješ.">
+          <WatchSoundSelect className="wl-sound settings" />
+        </Row>
+      </div>
+      <h3>Disciplína a denní hlídač</h3>
+      <p className="set-note">
+        Jen varování a doporučená pauza proti overtradingu — nikdy nezavírá pozice ani neblokuje zavírání.
+      </p>
+      <div className="set-card">
+        <Row label="Dnešní PnL a win rate v liště" hint="Kliknutím na údaj v horní liště otevřeš přehled PnL">
+          <Toggle checked={showTodayPill} onChange={(v) => setPref({ showTodayPill: v })} label="Zobrazit dnešní PnL v liště" />
+        </Row>
+        <Row label="Měkký denní limit ztráty" hint="Při překročení zobrazí varovnou lištu (0 = vypnuto)">
+          <DailyLossInput value={dailyLossLimit} onChange={(v) => setPref({ dailyLossLimit: v, disciplineDismissedKey: '' })} />
+        </Row>
+        <Row label="Varování po sérii ztrát" hint="Počítají se po sobě jdoucí ztrátové obchody od půlnoci">
+          <select
+            className="input"
+            value={lossStreakWarn}
+            onChange={(e) => setPref({ lossStreakWarn: Number(e.target.value), disciplineDismissedKey: '' })}
+            aria-label="Varování po sérii ztrát"
+          >
+            <option value={0}>Vypnuto</option>
+            {[2, 3, 4, 5].map((v) => (
+              <option key={v} value={v}>
+                {v} ztráty v řadě
+              </option>
+            ))}
+          </select>
+        </Row>
+        <Row label="Doporučená pauza (cooldown)" hint="Odpočet po posledním ztrátovém obchodě s možností kdykoli přeskočit">
+          <select
+            className="input"
+            value={cooldownMin}
+            onChange={(e) => setPref({ cooldownMin: Number(e.target.value), disciplineDismissedKey: '' })}
+            aria-label="Doporučená pauza"
+          >
+            <option value={0}>Jen varování</option>
+            {[2, 5, 10, 15].map((v) => (
+              <option key={v} value={v}>
+                {v} min
+              </option>
+            ))}
+          </select>
         </Row>
       </div>
     <p className="set-note">Demo vyplňuje Market i Limit IOC za právě zobrazenou cenu. Modelový poplatek je 0,055 % na každé straně. Nemodeluje skluz, likviditu ani vypůjčení akcií pro short. Stop příkazy se vyhodnocují jen při otevřené stránce a dostupných cenách.</p></div>
@@ -247,6 +333,7 @@ const SHORTCUTS = [
   [['/'], 'Vybrat akcii pro aktivní graf'],
   [['A–Z'], 'Začít hledat akcii přímo v aktivním grafu'],
   [['Ctrl', 'klik'], 'Zadat virtuální limit na ceně v grafu'],
+  [['Dvojklik'], 'Zrušit TP, SL nebo limit kliknutím na jeho čáru'],
   [['↑', '↓', 'Enter'], 'Pohyb a výběr v seznamu akcií'],
   [['Ctrl', ','], 'Otevřít nastavení'],
   [['Esc'], 'Zavřít okno'],

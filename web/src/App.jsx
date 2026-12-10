@@ -1,10 +1,15 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Panel, PanelGroup } from 'react-resizable-panels';
 import { Toaster } from 'sonner';
 import * as Tooltip from '@radix-ui/react-tooltip';
+import { AlertTriangle, Clock } from 'lucide-react';
 import { checkSession, connect, send } from './server.js';
 import { useData, useUi, LAYOUTS } from './store.js';
+import { computeTodayStats, evaluateDiscipline, fmtCountdown, fmtSignedUsd } from './discipline.js';
+import { fmtUsd } from './format.js';
 import { TopBar } from './components/TopBar.jsx';
+import { WatchlistOverlay } from './components/WatchlistOverlay.jsx';
+import { SPAGHETTI_CHANNEL, SpaghettiOverlay, SpaghettiView } from './components/SpaghettiOverlay.jsx';
 import { NewsFeed } from './components/NewsFeed.jsx';
 import { ChartGrid } from './components/ChartGrid.jsx';
 import { AccountPanel } from './components/AccountPanel.jsx';
@@ -15,7 +20,6 @@ import { SettingsDialog } from './components/SettingsDialog.jsx';
 import { PnlDashboard } from './components/PnlDashboard.jsx';
 import { MobileApp } from './components/MobileApp.jsx';
 import { WelcomeDialog } from './components/WelcomeDialog.jsx';
-import { WatchlistOverlay } from './components/WatchlistOverlay.jsx';
 
 const MOBILE_QUERY = '(max-width: 820px)';
 
@@ -50,12 +54,13 @@ function useChartSubscriptions(mobile) {
       }),
     });
   }, [connected, key, mobile, layout]);
+  // Watchlist mini charts are polled by the demo adapter from useUi while the window is open.
 }
 
 function useShortcuts() {
   useEffect(() => {
     const onKey = (e) => {
-      if (useUi.getState().welcomeOpen) return;
+      if (e.target.closest?.('.limit-entry-dialog') || useUi.getState().welcomeOpen) return;
       const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
       if (e.key === ',' && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
@@ -73,13 +78,88 @@ function useShortcuts() {
   }, []);
 }
 
+function StandaloneSpaghetti() {
+  const theme = useUi((s) => s.theme);
+  useEffect(() => connect(), []);
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+  useEffect(() => {
+    const onStorage = (e) => {
+      if (e.key !== 'doms-equity-demo-ui' || !e.newValue) return;
+      try {
+        const parsed = JSON.parse(e.newValue);
+        if (parsed?.state?.theme) useUi.getState().setTheme(parsed.state.theme);
+      } catch { /* ignore */ }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+  return (
+    <Tooltip.Provider delayDuration={300}>
+      <div className="app spag-standalone-app">
+        <SpaghettiView standalone={true} />
+      </div>
+      <CoinPicker />
+      <Toaster position="bottom-right" theme="dark" visibleToasts={3} toastOptions={{ className: 'toast', duration: 4000 }} />
+    </Tooltip.Provider>
+  );
+}
+
 export default function App() {
   const session = useData((s) => s.session);
+  const standaloneSpaghetti = useMemo(
+    () => new URLSearchParams(window.location.search).get('view') === 'spaghetti',
+    [],
+  );
   useEffect(() => {
     checkSession();
   }, []);
   if (!session) return null; // checking (a few ms on this PC)
+  if (standaloneSpaghetti) return <StandaloneSpaghetti />;
   return <Terminal />;
+}
+
+/** Soft advisory banner when daily loss limit or consecutive-loss streak is reached. Never blocks or closes trades. */
+function DisciplineBanner() {
+  const hasKeys = useData((s) => s.connected); // the virtual account exists while the demo runs
+  const closedPnl = useData((s) => s.closedPnl);
+  const dailyLossLimit = useUi((s) => s.dailyLossLimit);
+  const lossStreakWarn = useUi((s) => s.lossStreakWarn);
+  const cooldownMin = useUi((s) => s.cooldownMin);
+  const dismissedKey = useUi((s) => s.disciplineDismissedKey);
+  const setPref = useUi((s) => s.setPref);
+  const [now, setNow] = useState(() => Date.now());
+
+  const stats = useMemo(() => computeTodayStats(closedPnl, now), [closedPnl, now]);
+  const disc = evaluateDiscipline(stats, { dailyLossLimit, lossStreakWarn, cooldownMin }, now, dismissedKey);
+
+  useEffect(() => {
+    if (!disc.cooldownActive) return undefined;
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [disc.cooldownActive]);
+
+  if (!hasKeys || !disc.showBanner) return null;
+  const pnlText = fmtSignedUsd(stats.pnl, fmtUsd);
+  const wr = stats.winRate != null ? `${Math.round(stats.winRate)} %` : '–';
+  return (
+    <div className={`discipline-banner ${disc.dailyHit ? 'danger' : 'warn'}`} role="status">
+      <AlertTriangle size={14} aria-hidden="true" />
+      <span className="discipline-text">
+        <b>Pozor na disciplínu:</b> {disc.reason} · dnes {pnlText} (WR {wr})
+      </span>
+      {disc.cooldownActive && (
+        <span className="discipline-cooldown">
+          <Clock size={12} aria-hidden="true" />
+          Doporučená pauza {fmtCountdown(disc.cooldownRemainingSec)}
+        </span>
+      )}
+      <button type="button" className="ghost-button discipline-dismiss" onClick={() => setPref({ disciplineDismissedKey: stats.key })}>
+        {disc.cooldownActive ? 'Přeskočit pauzu' : 'Rozumím'}
+      </button>
+    </div>
+  );
 }
 
 function Terminal() {
@@ -90,6 +170,16 @@ function Terminal() {
   const watchOpen = useUi((s) => s.watchOpen);
 
   useEffect(() => connect(), []);
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return undefined;
+    const ch = new BroadcastChannel(SPAGHETTI_CHANNEL);
+    ch.onmessage = (e) => {
+      if (e.data?.type === 'openSymbol' && typeof e.data.symbol === 'string') {
+        useUi.getState().showOnActive(e.data.symbol);
+      }
+    };
+    return () => ch.close();
+  }, []);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
@@ -108,6 +198,7 @@ function Terminal() {
       ) : (
       <div className="app">
         <TopBar />
+        <DisciplineBanner />
         <PanelGroup direction="horizontal" autoSaveId="nt-main" className="workspace">
           <Panel defaultSize={32} minSize={18} maxSize={60} order={1}>
             <NewsFeed />
@@ -115,16 +206,17 @@ function Terminal() {
           <ResizeHandle />
           <Panel minSize={30} order={2}>
             <div className={`workspace-right ${watchOpen ? 'watch-open' : ''}`}>
-              <PanelGroup direction="vertical" autoSaveId="nt-right">
-                <Panel defaultSize={64} minSize={25} order={1}>
-                  <ChartGrid />
-                </Panel>
-                <ResizeHandle direction="vertical" />
-                <Panel defaultSize={36} minSize={12} order={2}>
-                  <AccountPanel />
-                </Panel>
-              </PanelGroup>
-              <WatchlistOverlay />
+            <PanelGroup direction="vertical" autoSaveId="nt-right">
+              <Panel defaultSize={64} minSize={25} order={1}>
+                <ChartGrid />
+              </Panel>
+              <ResizeHandle direction="vertical" />
+              <Panel defaultSize={36} minSize={12} order={2}>
+                <AccountPanel />
+              </Panel>
+            </PanelGroup>
+            <WatchlistOverlay />
+            <SpaghettiOverlay />
             </div>
           </Panel>
         </PanelGroup>
@@ -132,10 +224,10 @@ function Terminal() {
       </div>
       )}
       <>
-        <WelcomeDialog />
         <CoinPicker />
         <SettingsDialog />
         <PnlDashboard />
+        <WelcomeDialog />
         <Toaster
           position={mobile ? 'top-center' : 'bottom-right'}
           theme="dark"

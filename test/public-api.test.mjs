@@ -24,20 +24,24 @@ test('real quotes and OHLC come only from the fixed Hyperliquid public info requ
     const body = JSON.parse(options.body);
     if (body.type === 'metaAndAssetCtxs') {
       assert.deepEqual(body, {type:'metaAndAssetCtxs',dex:'xyz'});
-      const symbols = ['AAPL','MSFT','NVDA','AMZN','GOOGL','META','TSLA','IBM','UNLISTED'];
-      return Response.json([{universe:symbols.map(s=>({name:'xyz:'+s}))}, symbols.map((_,i)=>({markPx:String(123.45+i),prevDayPx:'100',funding:['0.00005','-0.0001','',null,'Infinity',0][i] ?? (i === 8 ? '0.5' : null)}))]);
+      const symbols = ['AAPL','MSFT','NVDA','AMZN','GOOGL','META','TSLA','IBM','SP500','UNLISTED'];
+      return Response.json([{universe:symbols.map(s=>({name:'xyz:'+s}))}, symbols.map((_,i)=>({markPx:String(123.45+i),prevDayPx:'100',dayNtlVlm:i === 2 ? 'bad' : String(1_000_000*(i+1)),funding:['0.00005','-0.0001','',null,'Infinity',0][i] ?? (i === 9 ? '0.5' : null)}))]);
     }
     assert.equal(body.type, 'candleSnapshot');
     assert.equal(body.req.coin, 'xyz:MSFT');
     assert.equal(body.req.interval, '15m');
     assert.ok(body.req.endTime > body.req.startTime);
+    assert.ok(body.req.endTime - body.req.startTime <= 2000*15*60_000, 'initial window is bounded to 2,000 bars');
     return Response.json([{t:1796580000000,o:'450',h:'455',l:'448',c:'452',v:'120'},{t:1796580900000,o:'452',h:'453',l:'449',c:'450',v:'80'}]);
   };
   const r = await handlePublicApi(new Request('https://demo.test/api/tickers', {headers:{Authorization:'secret-marker',Cookie:'visitor=1'}}), upstream);
   assert.equal(r.status, 200);
   const data = await r.json();
   assert.equal(data.mode, 'live-equity-perps');
-  assert.deepEqual(Object.keys(data.prices), ['AAPL','MSFT','NVDA','AMZN','GOOGL','META','TSLA','IBM']);
+  assert.deepEqual(Object.keys(data.prices), ['AAPL','MSFT','NVDA','AMZN','GOOGL','META','TSLA','IBM','SP500']);
+  assert.equal(data.volume.AAPL, 1_000_000);
+  assert.equal(data.volume.NVDA, undefined, 'invalid volume is dropped, never invented');
+  assert.equal(data.volume.SP500, 9_000_000);
   assert.equal(data.prices.AAPL[0], 123.45);
   assert.ok(Math.abs(data.prices.AAPL[1]-23.45)<1e-8);
   assert.deepEqual(data.funding, { AAPL: 0.00005, MSFT: -0.0001, META: 0 });
@@ -49,6 +53,28 @@ test('real quotes and OHLC come only from the fixed Hyperliquid public info requ
   const crypto = await handlePublicApi(new Request('https://demo.test/api/kline?symbol=BTCUSDT&interval=1'), upstream);
   assert.equal(crypto.status, 404);
   assert.equal(calls, 2);
+});
+
+test('older candle pages and the short poll tail use only bounded, validated parameters', async () => {
+  const bodies = [];
+  const upstream = async (_url, options) => {
+    const body = JSON.parse(options.body); bodies.push(body);
+    return Response.json([{t:1796580000000,o:'450',h:'455',l:'448',c:'452',v:'120'},{t:1796580900000,o:'452',h:'453',l:'449',c:'450',v:'80'}]);
+  };
+  const older = await handlePublicApi(new Request('https://demo.test/api/kline?symbol=SP500&interval=15&end=1796580900'), upstream);
+  assert.equal(older.status, 200);
+  assert.deepEqual((await older.json()).map(b=>b.time), [1796580000], 'an older page never returns the bar at or after end');
+  assert.equal(bodies[0].req.coin, 'xyz:SP500');
+  assert.ok(bodies[0].req.endTime < 1796580900000);
+  assert.ok(bodies[0].req.endTime - bodies[0].req.startTime < 1000*15*60_000 + 1);
+  const tail = await handlePublicApi(new Request('https://demo.test/api/kline?symbol=AAPL&interval=1&recent=1'), upstream);
+  assert.equal(tail.status, 200);
+  assert.ok(bodies[1].req.endTime - bodies[1].req.startTime <= 3*60_000);
+  for (const q of ['end=abc','end=1','end=1796580900&recent=1','recent=0','recent=1&recent=1','end=1796580900&end=1796580000','limit=5000']) {
+    const r = await handlePublicApi(new Request(`https://demo.test/api/kline?symbol=AAPL&interval=15&${q}`), upstream);
+    assert.equal(r.status, 404, q);
+  }
+  assert.equal(bodies.length, 2);
 });
 
 test('RSS request uses a fixed URL and strips incoming credentials', async () => {

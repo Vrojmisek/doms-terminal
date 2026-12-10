@@ -1,22 +1,26 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
+import { DEFAULT_WATCH_SOUND } from './demo/watch-sounds.mjs';
 
 /** Data pushed by the local server. Components select only the slice they render. */
 export const useData = create(() => ({
   connected: false,
   status: {},
-  settings: { mode: 'paper', sizes: [100, 250, 500, 1000], leverage: 1, maxOrderUsd: 20000, canTrade: false },
+  settings: { mode: 'paper', sizes: [100, 250, 500, 1000], leverage: 1, maxOrderUsd: 20000, canTrade: false, hasKeys: false },
   demo: { market: 'loading', news: 'loading', pricesAt: null },
   markets: [],
   marketsBySymbol: {},
   news: [],
   positions: [],
+  positionSync: { state: 'ok', checkedAt: null }, // the local account is always authoritative
   orders: [],
   closedPnl: [],
   wallet: null,
+  latestOrder: null, // last virtual order outcome for the status bar
   prices: {},
   funding: {},
-  watchHot: {},
+  watchlist: { symbols: [], sensitivity: 'normal', hot: {} }, // mirrors the persisted UI list plus this tab's alerts
+  mood: null, // { up, down, total, median, minutes, mood } of the demo equities
   metrics: {}, // round trips in ms, measured by the server
   localRtt: null, // browser <-> local server
   pending: {}, // "SYMBOL:Side" | "SYMBOL:close" | "order:<id>" -> request id
@@ -77,9 +81,22 @@ export const useUi = create(
       recent: [],
       picker: null, // chart index the coin picker is choosing for, or null
       pickerSeed: '',
-      watchOpen: false,
-      watchInterval: '15',
+      watchOpen: false, // watchlist window over the charts
+      watchInterval: '15', // default timeframe of a newly watched stock
       watchlist: { symbols: [], sensitivity: 'normal' },
+      watchSound: DEFAULT_WATCH_SOUND,
+      watchIntervals: {}, // symbol -> timeframe chosen in its watchlist cell
+      spaghettiOpen: false, // relative-strength (Spaghetti) overlay over the charts
+      spaghettiBasket: 'majors', // watchlist | positions | majors | gainers | losers | volume | custom
+      spaghettiInterval: '15', // timeframe for the rebased comparison chart
+      spaghettiVsBtc: false, // subtract the S&P 500 % so the index sits flat at 0.0%
+      spaghettiCustom: ['AAPL', 'MSFT', 'NVDA', 'GOOGL'],
+      spaghettiSeedSymbols: null, // transient snapshot used when adding a stock from a preset basket
+      showTodayPill: true, // today's closed PnL + win rate pill in the top bar
+      dailyLossLimit: 0, // soft daily loss warning in USD (0 = off; never auto-closes)
+      lossStreakWarn: 3, // soft warning after N consecutive losing trades today (0 = off)
+      cooldownMin: 0, // optional recommended pause in minutes (0 = warning only)
+      disciplineDismissedKey: '', // hides current warning banner until a new trade closes
       accountTab: 'positions',
 
       setTheme: (theme) => set({ theme }),
@@ -113,17 +130,45 @@ export const useUi = create(
         set((s) => ({
           favorites: s.favorites.includes(symbol) ? s.favorites.filter((x) => x !== symbol) : [...s.favorites, symbol],
         })),
-      openPicker: (index, pickerSeed = '') => set({ picker: index, pickerSeed, active: index }),
-      openWatchPicker: () => set({ picker: 'watch', pickerSeed: '' }),
-      closePicker: () => set({ picker: null, pickerSeed: '' }),
-      setWatchOpen: (watchOpen) => set({ watchOpen }),
+      openPicker: (index, seed = '') => set({ picker: index, pickerSeed: seed, active: index }),
+      closePicker: () => set({ picker: null, pickerSeed: '', watchReplace: null, spaghettiSeedSymbols: null }),
+      // The picker in 'watch' mode adds a stock to the watchlist instead of changing a chart;
+      // with `replace` it swaps that watched stock for the chosen one (typing over its chart).
+      openWatchPicker: (replace = null, seed = '') => set({ picker: 'watch', pickerSeed: seed, watchReplace: typeof replace === 'string' ? replace : null }),
+      openSpaghettiPicker: (currentSymbols = null) =>
+        set({
+          picker: 'spaghetti',
+          pickerSeed: '',
+          watchReplace: null,
+          spaghettiSeedSymbols: Array.isArray(currentSymbols) ? currentSymbols : null,
+        }),
+      watchReplace: null,
+      setWatchOpen: (watchOpen) => set((s) => ({ watchOpen, spaghettiOpen: watchOpen ? false : s.spaghettiOpen })),
+      setSpaghettiOpen: (spaghettiOpen) => set((s) => ({ spaghettiOpen, watchOpen: spaghettiOpen ? false : s.watchOpen })),
+      addSpaghettiSymbol: (symbol) =>
+        set((s) => {
+          const base = s.spaghettiBasket === 'custom'
+            ? s.spaghettiCustom
+            : (Array.isArray(s.spaghettiSeedSymbols) && s.spaghettiSeedSymbols.length ? s.spaghettiSeedSymbols : s.spaghettiCustom);
+          if (base.includes(symbol)) return { spaghettiBasket: 'custom', spaghettiCustom: base };
+          const next = [...base, symbol].slice(0, 10);
+          return { spaghettiBasket: 'custom', spaghettiCustom: next };
+        }),
+      removeSpaghettiSymbol: (symbol, currentSymbols = null) =>
+        set((s) => {
+          const base = s.spaghettiBasket === 'custom'
+            ? s.spaghettiCustom
+            : (Array.isArray(currentSymbols) && currentSymbols.length ? currentSymbols : s.spaghettiCustom);
+          return { spaghettiBasket: 'custom', spaghettiCustom: base.filter((x) => x !== symbol) };
+        }),
+      setWatchInterval: (symbol, interval) => set((s) => ({ watchIntervals: { ...s.watchIntervals, [symbol]: interval } })),
     }),
     {
       name: 'doms-equity-demo-ui',
       storage: safeStorage,
-      version: 2,
-      // v0 had the Midnight and OLED themes, which no longer exist.
-      migrate: (state) => ({ ...state, charts:DEFAULT_CHARTS, levels:[], volSource:'hyperliquid' }),
+      version: 3,
+      // v1 still had crypto charts; v2 → v3 only adds new preferences with defaults.
+      migrate: (state, version) => (version < 2 ? { ...state, charts: DEFAULT_CHARTS, levels: [], volSource: 'hyperliquid' } : state),
       partialize: ({
         levels,
         theme,
@@ -147,9 +192,31 @@ export const useUi = create(
         volSource,
         watchInterval,
         watchlist,
+        watchIntervals,
+        watchSound,
+        spaghettiBasket,
+        spaghettiInterval,
+        spaghettiVsBtc,
+        spaghettiCustom,
+        showTodayPill,
+        dailyLossLimit,
+        lossStreakWarn,
+        cooldownMin,
+        disciplineDismissedKey,
       }) => ({
         watchInterval,
         watchlist,
+        watchIntervals,
+        watchSound,
+        spaghettiBasket,
+        spaghettiInterval,
+        spaghettiVsBtc,
+        spaghettiCustom,
+        showTodayPill,
+        dailyLossLimit,
+        lossStreakWarn,
+        cooldownMin,
+        disciplineDismissedKey,
         levels,
         volume,
         volSource,

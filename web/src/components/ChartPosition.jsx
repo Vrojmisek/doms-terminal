@@ -1,18 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { LineStyle } from 'lightweight-charts';
-import { GripHorizontal } from 'lucide-react';
 import { useData, useUi } from '../store.js';
-import { amendSplitSl, amendSplitTp, setSplitSl, setTpSl } from '../server.js';
+import { amendSplitSl, amendSplitTp, cancelSplitSl, cancelSplitTp, setSplitSl, setTpSl } from '../server.js';
 import { fmtPct, fmtPrice, fmtUsd } from '../format.js';
 import {
   buildDialogLevels,
   fmtSharePct,
   getPositionSplitSls,
   getPositionSplitTps,
-  roundToTick,
   validateSplitSlDraft,
 } from '../splitSl.js';
 import { StopLossDialog } from './StopLossDialog.jsx';
+import { TradeLineGrip } from './TradeLineGrip.jsx';
 import { readPlotMetrics } from '../chart-ruler.js';
 import { placePositionLabel } from '../position-labels.js';
 
@@ -35,7 +34,7 @@ function PositionContent({ chartRef, seriesRef, boxRef, symbol, theme }) {
   const market = useData((s) => s.marketsBySymbol?.[symbol] || s.markets.find((m) => m.symbol === symbol));
   const price = useData((s) => s.prices[symbol]?.[0]);
   const pending = useData((s) => s.pending);
-  const canTrade = useData((s) => s.connected && s.settings.canTrade);
+  const canTrade = useData((s) => s.connected && s.settings.hasKeys);
 
   const [drag, setDrag] = useState(null); // { kind: 'tp'|'sl'|'partial'|'partialTp', orderId?, price, sent? }
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -43,8 +42,10 @@ function PositionContent({ chartRef, seriesRef, boxRef, symbol, theme }) {
   const pills = { entry: useRef(null), tp: useRef(null), sl: useRef(null) };
   const splitPills = useRef(new Map()); // orderId -> DOM element (SL)
   const splitTpPills = useRef(new Map()); // orderId -> DOM element (TP)
+  const layerRef = useRef(null);
   const entryConnector = useRef(null);
-  const values = useRef({ split: new Map(), splitTp: new Map() }); // prices the pills follow, read every frame
+  const syncRef = useRef(null);
+  const values = useRef({ split: new Map(), splitTp: new Map() }); // prices the pills follow
   const lines = useRef({}); // native price lines: entry, tp, sl
   const splitLines = useRef(new Map()); // orderId -> native price line (SL)
   const splitTpLines = useRef(new Map()); // orderId -> native price line (TP)
@@ -222,80 +223,111 @@ function PositionContent({ chartRef, seriesRef, boxRef, symbol, theme }) {
     };
   }, [boxRef, symbol]);
 
-  // Pills follow their price every frame (chart scroll/zoom/autoscale have no single event).
+  // Pills follow their price on chart updates (pan, zoom, autoscale, resize, drag) without idle 60fps polling.
   useEffect(() => {
     if (!position) return undefined;
-    let raf;
-    const positionEl = (el, p, series, h, overrideY) => {
-      if (!el) return;
-      const y = p && series ? series.priceToCoordinate(p) : null;
+    const chart = chartRef.current;
+    const series = seriesRef.current;
+    if (!chart || !series) return undefined;
+    let raf = null;
+    let lastWidth = -1;
+    let sizes = new WeakMap();
+    const positionEl = (el, p, h, overrideY) => {
+      if (!el) return null;
+      const y = p ? series.priceToCoordinate(p) : null;
       if (y == null || y < -10 || y > h + 10) {
         if (el.style.visibility !== 'hidden') el.style.visibility = 'hidden';
         return null;
-      } else {
-        const transform = `translateY(${Math.round(overrideY ?? y)}px) translateY(-50%)`;
-        if (el.style.visibility !== 'visible') el.style.visibility = 'visible';
-        if (el.style.transform !== transform) el.style.transform = transform;
-        return y;
       }
+      const transform = `translateY(${Math.round(overrideY ?? y)}px) translateY(-50%)`;
+      if (el.style.visibility !== 'visible') el.style.visibility = 'visible';
+      if (el.style.transform !== transform) el.style.transform = transform;
+      return y;
     };
-    // Plot height only changes on resize; reading it every frame forced a layout per frame.
-    // Pill sizes are cached the same way; offsetHeight/offsetLeft reads were the next forced layout.
-    let h = 0;
-    let measuredAt = 0;
-    let sizes = new WeakMap();
-    const measure = () => {
-      h = readPlotMetrics(chartRef.current, boxRef.current).height;
-      measuredAt = performance.now();
-      sizes = new WeakMap();
-    };
+    let pendingLayout = false;
     const sizeOf = (el) => {
       if (!el) return { height: 0, left: 0 };
       let size = sizes.get(el);
       if (!size) {
         size = { height: el.offsetHeight, left: el.offsetLeft };
-        if (size.height > 0) sizes.set(el, size); // not laid out yet: measure again next frame
+        if (size.height > 0) sizes.set(el, size);
+        else pendingLayout = true;
       }
       return size;
     };
-    // The chart applies a resize a frame or two later, so keep re-measuring briefly after one.
-    let resizedAt = 0;
-    const ro = typeof ResizeObserver === 'function' && boxRef.current
-      ? new ResizeObserver(() => { resizedAt = performance.now(); }) : null;
-    if (ro) ro.observe(boxRef.current);
-    const tick = () => {
-      const series = seriesRef.current;
-      const now = performance.now();
-      if (!h || now - measuredAt > 1000 || now - resizedAt < 300) measure();
+    const place = () => {
+      raf = null;
+      pendingLayout = false;
+      const pane = typeof chart.paneSize === 'function' ? chart.paneSize() : null;
+      const { width, height: h } = pane?.height > 0 ? pane : readPlotMetrics(chart, boxRef.current);
+      if (width > 0 && width !== lastWidth) {
+        lastWidth = width;
+        layerRef.current?.style.setProperty('--trade-plot-width', `${width}px`);
+      }
       const obstacles = [];
       for (const kind of ['tp', 'sl']) {
         const el = pills[kind].current;
-        const y = positionEl(el, values.current[kind], series, h);
+        const y = positionEl(el, values.current[kind], h);
         if (y != null) obstacles.push({ y, height: sizeOf(el).height });
       }
       for (const [id, el] of splitPills.current) {
-        const y = positionEl(el, values.current.split.get(id), series, h);
+        const y = positionEl(el, values.current.split.get(id), h);
         if (y != null) obstacles.push({ y, height: sizeOf(el).height });
       }
       for (const [id, el] of splitTpPills.current) {
-        const y = positionEl(el, values.current.splitTp.get(id), series, h);
+        const y = positionEl(el, values.current.splitTp.get(id), h);
         if (y != null) obstacles.push({ y, height: sizeOf(el).height });
       }
       const entry = pills.entry.current;
-      const anchor = series?.priceToCoordinate(values.current.entry);
+      const anchor = series.priceToCoordinate(values.current.entry);
       const placement = placePositionLabel(anchor, sizeOf(entry).height, obstacles, h);
-      const visibleAnchor = positionEl(entry, values.current.entry, series, h, placement?.y);
+      const visibleAnchor = positionEl(entry, values.current.entry, h, placement?.y);
       const x = sizeOf(entry).left + 10;
       const path = visibleAnchor != null && placement && Math.abs(placement.offset) > 1
         ? `M ${x} ${Math.round(anchor)} V ${Math.round(placement.y)}` : '';
       if (entryConnector.current?.getAttribute('d') !== path) entryConnector.current?.setAttribute('d', path);
-      raf = requestAnimationFrame(tick);
+      if (pendingLayout) schedule();
     };
-    raf = requestAnimationFrame(tick);
-    return () => { cancelAnimationFrame(raf); ro?.disconnect(); };
+    const schedule = () => {
+      if (raf == null) raf = requestAnimationFrame(place);
+    };
+    const primitive = { updateAllViews: schedule };
+    const attached = typeof series.attachPrimitive === 'function';
+    if (attached) series.attachPrimitive(primitive);
+    const ts = chart.timeScale?.();
+    ts?.subscribeSizeChange?.(schedule);
+    let resizeFollow = null;
+    const ro = typeof ResizeObserver === 'function' && boxRef.current
+      ? new ResizeObserver(() => {
+          sizes = new WeakMap();
+          lastWidth = -1;
+          schedule();
+          // Chart applies resize on the next frame; re-place once more after it settles.
+          if (resizeFollow != null) cancelAnimationFrame(resizeFollow);
+          resizeFollow = requestAnimationFrame(() => { resizeFollow = null; schedule(); });
+        })
+      : null;
+    if (ro) ro.observe(boxRef.current);
+    syncRef.current = schedule;
+    schedule();
+    return () => {
+      syncRef.current = null;
+      if (raf != null) cancelAnimationFrame(raf);
+      if (resizeFollow != null) cancelAnimationFrame(resizeFollow);
+      ro?.disconnect();
+      try { ts?.unsubscribeSizeChange?.(schedule); } catch { /* disposed */ }
+      if (attached && seriesRef.current === series) {
+        try { series.detachPrimitive(primitive); } catch { /* disposed */ }
+      }
+    };
   }, [position ? 1 : 0, chartRef, seriesRef, boxRef]);
 
-  // Keep the line where it was dropped until the simulator confirms the new level.
+  // Re-place pills whenever position/TP/SL/drag prices change.
+  useEffect(() => {
+    syncRef.current?.();
+  }, [position?.entry, tpPrice, slPrice, splitKey, splitTpKey]);
+
+  // After a drag is sent, keep the line where it was dropped until the server answers.
   useEffect(() => {
     if (!drag?.sent) return;
     if (drag.kind === 'partial') {
@@ -340,99 +372,21 @@ function PositionContent({ chartRef, seriesRef, boxRef, symbol, theme }) {
     return { ok: true };
   };
 
-  const startDrag = (kind) => (e) => {
-    if (!canTrade) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const box = boxRef.current.getBoundingClientRect();
-    const toPrice = (ev) => seriesRef.current.coordinateToPrice(ev.clientY - box.top);
-    let last = kind === 'tp' ? position.tp : position.sl;
-    setDrag({ kind, price: last });
-    const move = (ev) => {
-      if (!seriesRef.current || !boxRef.current) return;
-      const p = toPrice(ev);
-      if (p > 0) {
-        last = market?.tickSize ? roundToTick(p, market.tickSize) : p;
-        setDrag({ kind, price: last });
-      }
+  const grip = (kind, order, busy) => {
+    const orderId = order?.orderId;
+    const price = order?.triggerPrice ?? position[kind];
+    const expected = { expectedSide: position.side, expectedPrice: price };
+    const change = (next) => {
+      if (!order) return setTpSl(symbol, { [kind]: next }, expected);
+      if (kind === 'partialTp') return next === null ? cancelSplitTp(symbol, orderId) : amendSplitTp(symbol, orderId, next);
+      return next === null ? cancelSplitSl(symbol, orderId) : amendSplitSl(symbol, orderId, next);
     };
-    const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      const before = kind === 'tp' ? position.tp : position.sl;
-      if (last && Math.abs(last - before) / before > 0.0002) {
-        setTpSl(symbol, { [kind]: last });
-        setDrag({ kind, price: last, sent: true });
-      } else setDrag(null);
+    return {
+      boxRef, chartRef, seriesRef, price, tickSize: market?.tickSize, disabled: !canTrade || busy,
+      onPreview: (next) => setDrag(next === null ? null : { kind, orderId, price: next }),
+      onMove: (next) => { change(next); setDrag({ kind, orderId, price: next, sent: true }); },
+      onCancel: () => change(null),
     };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-  };
-
-  const startPartialDrag = (o) => (e) => {
-    if (!canTrade || pending[`${symbol}:sl:${o.orderId}`] || splitBusy) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const box = boxRef.current.getBoundingClientRect();
-    const toPrice = (ev) => seriesRef.current.coordinateToPrice(ev.clientY - box.top);
-    let last = o.triggerPrice;
-    setDrag({ kind: 'partial', orderId: o.orderId, price: last });
-    const move = (ev) => {
-      if (!seriesRef.current || !boxRef.current) return;
-      const p = toPrice(ev);
-      if (p > 0) {
-        last = market?.tickSize ? roundToTick(p, market.tickSize) : p;
-        setDrag({ kind: 'partial', orderId: o.orderId, price: last });
-      }
-    };
-    const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      const before = o.triggerPrice;
-      const tick = Number(market?.tickSize) || 0;
-      const moved = tick ? Math.abs(last - before) >= tick * 0.5 : Math.abs(last - before) / before > 0.0002;
-      if (last > 0 && moved) {
-        amendSplitSl(symbol, o.orderId, last);
-        setDrag({ kind: 'partial', orderId: o.orderId, price: last, sent: true });
-      } else {
-        setDrag(null);
-      }
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-  };
-
-  const startPartialTpDrag = (o) => (e) => {
-    if (!canTrade || pending[`${symbol}:tp:${o.orderId}`] || splitTpBusy) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const box = boxRef.current.getBoundingClientRect();
-    const toPrice = (ev) => seriesRef.current.coordinateToPrice(ev.clientY - box.top);
-    let last = o.triggerPrice;
-    setDrag({ kind: 'partialTp', orderId: o.orderId, price: last });
-    const move = (ev) => {
-      if (!seriesRef.current || !boxRef.current) return;
-      const p = toPrice(ev);
-      if (p > 0) {
-        last = market?.tickSize ? roundToTick(p, market.tickSize) : p;
-        setDrag({ kind: 'partialTp', orderId: o.orderId, price: last });
-      }
-    };
-    const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      const before = o.triggerPrice;
-      const tick = Number(market?.tickSize) || 0;
-      const moved = tick ? Math.abs(last - before) >= tick * 0.5 : Math.abs(last - before) / before > 0.0002;
-      if (last > 0 && moved) {
-        amendSplitTp(symbol, o.orderId, last);
-        setDrag({ kind: 'partialTp', orderId: o.orderId, price: last, sent: true });
-      } else {
-        setDrag(null);
-      }
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
   };
 
   // Right-click on a draggable label opens the chart's own menu at that price.
@@ -445,21 +399,20 @@ function PositionContent({ chartRef, seriesRef, boxRef, symbol, theme }) {
   // Plain render function (not a component) so the pill keeps its DOM node between renders.
   const level = (kind, value) => {
     const est = pnlAt(value);
-    const busy = Boolean(pending[`${symbol}:tpsl:${kind}`]);
+    const busy = Boolean(pending[`${symbol}:tpsl:${kind}`]) || (kind === 'sl' ? splitBusy : splitTpBusy);
     return (
       <div key={kind} ref={pills[kind]} className={`pos-pill level ${kind} ${busy ? 'busy' : ''}`} onContextMenu={forwardMenu}>
-        <span className="pos-grip" onPointerDown={startDrag(kind)} title="Přetáhni pro posun · pravé tlačítko pro další volby">
-          <GripHorizontal size={13} />
+        <TradeLineGrip {...grip(kind, null, busy)} label={`${kind.toUpperCase()} ${fmtPrice(value)}`}>
           <b>{kind.toUpperCase()}</b> {fmtPrice(value)}
           <span className={est >= 0 ? 'up' : 'down'}>{fmtUsd(est)}</span>
-        </span>
+        </TradeLineGrip>
       </div>
     );
   };
 
   return (
     <>
-      <div className="pos-layer">
+      <div className="pos-layer" ref={layerRef}>
         <svg className={`pos-entry-link ${long ? 'long' : 'short'}`} aria-hidden="true"><path ref={entryConnector} /></svg>
         <div ref={pills.entry} className={`pos-pill entry ${long ? 'long' : 'short'}`} title={`Pozice · vstup ${fmtPrice(position.entry)} · pravé tlačítko v grafu pro TP, SL a zavření`}>
           <span className="pos-side">{long ? 'LONG' : 'SHORT'}</span>
@@ -482,13 +435,12 @@ function PositionContent({ chartRef, seriesRef, boxRef, symbol, theme }) {
               data-order-id={o.orderId}
               onContextMenu={forwardMenu}
             >
-              <span className="pos-grip split-sl-grip" onPointerDown={startPartialTpDrag(o)} title="Přetáhni pro posun části TP · pravé tlačítko pro další volby">
-                <GripHorizontal size={13} />
+              <TradeLineGrip {...grip('partialTp', o, isBusy)} className="split-sl-grip" label={`TP ${idx + 1} · ${fmtPrice(o.shownPrice)}`}>
                 <span className="split-sl-label">
                   <b>TP {idx + 1}</b> {fmtPrice(o.shownPrice)} <small>{o.qtyStr} ({fmtSharePct(o.livePct)} %)</small>
                 </span>
                 <span className={est >= 0 ? 'up' : 'down'}>{fmtUsd(est)}</span>
-              </span>
+              </TradeLineGrip>
             </div>
           );
         })}
@@ -505,13 +457,12 @@ function PositionContent({ chartRef, seriesRef, boxRef, symbol, theme }) {
               data-order-id={o.orderId}
               onContextMenu={forwardMenu}
             >
-              <span className="pos-grip split-sl-grip" onPointerDown={startPartialDrag(o)} title="Přetáhni pro posun části SL">
-                <GripHorizontal size={13} />
+              <TradeLineGrip {...grip('partial', o, isBusy)} className="split-sl-grip" label={`SL ${idx + 1} · ${fmtPrice(o.shownPrice)}`}>
                 <span className="split-sl-label">
                   <b>SL {idx + 1}</b> {fmtPrice(o.shownPrice)} <small>{o.qtyStr} ({fmtSharePct(o.livePct)} %)</small>
                 </span>
                 <span className={est >= 0 ? 'up' : 'down'}>{fmtUsd(est)}</span>
-              </span>
+              </TradeLineGrip>
             </div>
           );
         })}

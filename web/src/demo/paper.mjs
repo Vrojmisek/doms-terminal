@@ -110,6 +110,25 @@ export class PaperAccount {
   cancelLimit(orderId) {
     this.limits = this.limits.filter(o => o.orderId !== orderId);
   }
+  /** Moves a resting limit like an exchange amend. A price that crosses the mark fills now. */
+  amendLimit(orderId, price, expectedPrice) {
+    if (!positive(price)) throw new Error('Zadej kladnou limitní cenu.');
+    const order = this.limits.find(o => o.orderId === orderId);
+    if (!order) throw new Error('Limitní příkaz už není aktivní.');
+    if (expectedPrice != null && Math.abs(order.price - expectedPrice) > order.price * 1e-9) throw new Error('Limit se mezitím změnil. Zkus to znovu.');
+    const mark = this.price(order.symbol);
+    const others = this.limits.filter(o => o !== order);
+    if (order.side === 'Buy' ? mark <= price : mark >= price) {
+      this.limits = others;
+      try { this.fill(order.symbol, order.side, order.qty, mark); }
+      catch (e) { this.limits.push(order); throw e; }
+      return 'filled';
+    }
+    const before = order.price;
+    order.price = price;
+    if (this.snapshot().wallet.available < -1e-8) { order.price = before; throw new Error('Nedostatek virtuální marže pro novou cenu.'); }
+    return 'pending';
+  }
   fill(symbol, side, qty, price, origin = null) {
     const before = copy({ balance: this.balance, positions: this.positions, closedPnl: this.closedPnl });
     try {

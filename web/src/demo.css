@@ -29,3 +29,26 @@
 @media (max-width: 600px) { .m-top { gap: 6px; } .m-clock { display: none; } .welcome-heading .icon-button { flex: 0 0 40px; width: 40px; height: 40px; } }
 @media (max-width: 420px) { .m-conn > span { display: none; } }
 @media (max-width: 600px) { .welcome-heading { flex-wrap: wrap; padding: 18px 16px 14px; gap: 8px; } .welcome-heading h2 { font-size: 21px; } .welcome-body { padding-inline: 16px; font-size: 16px; } .welcome-footer { padding: 12px 16px; flex-wrap: wrap; } .welcome-start { flex: 1; } .m-top .env.demo-badge { font-size: 13px; } }
+
+/* ---- Public demo additions to the live terminal stylesheet ---- */
+/* Narrow chart panes wrap the two quick-trade groups instead of scrolling. */
+@container (max-width: 560px) {
+  .chart-quick-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .chart-quick-actions .trade-group { display: grid; grid-template-columns: auto repeat(2, minmax(0, 1fr)); }
+  .chart-quick-actions .trade-group button { min-width: 0; }
+  .chart-quick-actions .trade-group button:nth-child(n + 4) { border-top: 1px solid color-mix(in srgb, var(--dir) 22%, transparent); }
+  .chart-quick-actions .trade-group button:nth-child(4) { border-left: 0; }
+}
+/* Letter badges instead of third-party company logos. */
+.picker-badge.picker-letter { font: 700 15px var(--sans); color: hsl(var(--h) 70% 78%); background: hsl(var(--h) 45% 22%); box-shadow: inset 0 0 0 1px hsl(var(--h) 50% 40% / 0.5); }
+.m-app .chart-head-main { display: contents; }
+.m-app .chart-head .chart-expand { margin-left: auto; }
+.workspace-right.watch-open > [data-panel-group], .m-main.watch-open > .m-view { visibility: hidden; }
+.pd-export-controls { display: flex; align-items: center; gap: 6px; }
+@media (max-width: 820px) {
+  .m-app .watch-button { width: 30px; justify-content: center; padding: 0; margin-left: 0; gap: 2px; }
+  .m-app .watch-label { display: none; }
+  .m-app .wl-grid { grid-template-columns: repeat(min(var(--watch-columns, 1), 2), minmax(0, 1fr)) !important; grid-auto-rows: minmax(168px, 1fr); overflow-y: auto; }
+  .m-app .wl-open { flex-wrap: wrap; column-gap: 5px; }
+  .m-app .wl-cell-head { flex-wrap: wrap; }
+}

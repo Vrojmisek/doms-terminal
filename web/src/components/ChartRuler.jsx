@@ -159,8 +159,11 @@ export const ChartRuler = React.memo(function ChartRuler({ chartRef, seriesRef, 
     deactivateRuler();
   }, [symbol, interval, deactivateRuler]);
 
-  // Keep plot geometry synced on container resize and axis size changes (no idle rAF).
+  // Keep plot geometry synced on container resize and axis size changes ONLY while the ruler is active or shown.
+  const hasMeasurement = measurement != null;
+  const needsPlot = active || hasMeasurement;
   useEffect(() => {
+    if (!needsPlot) return undefined;
     const chart = chartRef.current;
     const box = boxRef.current;
     if (!chart || !box) return undefined;
@@ -184,11 +187,10 @@ export const ChartRuler = React.memo(function ChartRuler({ chartRef, seriesRef, 
       }
       ro?.disconnect();
     };
-  }, [chartRef, boxRef, syncPlot, scheduleSync]);
+  }, [needsPlot, chartRef, boxRef, syncPlot, scheduleSync]);
 
   // Re-project measurement on any chart repaint (pan, zoom, price-axis drag, live autoscale).
   // Attached ONLY while a measurement exists; zero idle rAF polling.
-  const hasMeasurement = measurement != null;
   useEffect(() => {
     if (!hasMeasurement) return undefined;
     const chart = chartRef.current;

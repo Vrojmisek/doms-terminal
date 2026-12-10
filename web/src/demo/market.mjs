@@ -2,8 +2,8 @@
 export const MARKETS = [
   ['AAPL', 'Apple'], ['MSFT', 'Microsoft'], ['NVDA', 'NVIDIA'],
   ['AMZN', 'Amazon'], ['GOOGL', 'Alphabet'], ['META', 'Meta'],
-  ['TSLA', 'Tesla'], ['IBM', 'IBM'],
-].map(([symbol, name]) => ({ symbol, base: symbol, name, exchangeSymbol:'xyz:'+symbol, quote:'USD', tickSize:'0.01', qtyStep:'0.00000001', minQty:'0.00000001', minNotional:1, symbolType:'equity' }));
+  ['TSLA', 'Tesla'], ['IBM', 'IBM'], ['SP500', 'S&P 500', 'index', '0.1'],
+].map(([symbol, name, symbolType = 'equity', tickSize = '0.01']) => ({ symbol, base: symbol, name, exchangeSymbol:'xyz:'+symbol, quote:'USD', tickSize, qtyStep:'0.00000001', minQty:'0.00000001', minNotional:1, symbolType }));
 export const INTERVAL_SECONDS = { 1: 60, 5: 300, 15: 900, 60: 3600, 240: 14400, D: 86400 };
 export const SCENARIOS = [
   ['AAPL','MarketWire','Apple rozšiřuje nabídku služeb pro firemní zákazníky','Nový balíček propojuje správu zařízení, zabezpečení a podporu. Investoři sledují, zda předplatné zvýší opakované příjmy.'],

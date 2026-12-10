@@ -1,6 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { LineStyle } from 'lightweight-charts';
 import { X } from 'lucide-react';
 import { useData } from '../store.js';
 import { placeChartLimit } from '../server.js';
@@ -9,7 +8,7 @@ import { fmtTickPrice } from '../splitSl.js';
 export function ChartLimitEntry({ entry, triggerRef, onClose }) {
   const { symbol, price, tickSize, x, y } = entry;
   const connected = useData((s) => s.connected);
-  const { canTrade, maxOrderUsd } = useData((s) => s.settings);
+  const { hasKeys, maxOrderUsd } = useData((s) => s.settings);
   const [amount, setAmount] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -19,7 +18,7 @@ export function ChartLimitEntry({ entry, triggerRef, onClose }) {
   const input = amount.trim().replace(',', '.');
   const usd = /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(input) ? Number(input) : NaN;
   const invalid = !!input && (!Number.isFinite(usd) || usd <= 0 || usd > cap);
-  const disabled = busy || !connected || !canTrade || !input || invalid;
+  const disabled = busy || !connected || !hasKeys || !input || invalid;
 
   const send = async (side) => {
     if (disabled || sending.current) return;
@@ -82,7 +81,7 @@ export function ChartLimitEntry({ entry, triggerRef, onClose }) {
             <button type="button" className="limit-entry-short" disabled={disabled} onClick={() => send('Sell')}>Zadat Short</button>
           </div>
           {!connected && <div role="status">Server je odpojený.</div>}
-          {connected && !canTrade && <div role="status">Čekám na aktuální veřejné ceny.</div>}
+          {connected && !hasKeys && <div role="status">Čekám na aktuální veřejné ceny.</div>}
           {invalid && <div role="status">Zadej kladnou částku do {cap} USD.</div>}
           {busy && <div role="status">Odesílám příkaz…</div>}
           {error && <div role="alert">{error}</div>}
@@ -92,31 +91,3 @@ export function ChartLimitEntry({ entry, triggerRef, onClose }) {
   );
 }
 
-export function ChartLimitOrders({ symbol, seriesRef, theme }) {
-  const orders = useData((s) => s.orders);
-  const connected = useData((s) => s.connected);
-
-  useEffect(() => {
-    if (!connected) return;
-    const pending = orders.filter((o) => o.symbol === symbol && o.type === 'Limit' &&
-      !o.reduceOnly && !o.stopType && !o.triggerPrice && o.price > 0);
-    if (!pending.length) return;
-    const series = seriesRef.current;
-    const colors = getComputedStyle(document.documentElement);
-    const lines = pending.map((order) => {
-      const long = order.side === 'Buy';
-      return series.createPriceLine({
-        title: long ? 'Long limit' : 'Short limit',
-        price: order.price,
-        color: colors.getPropertyValue(long ? '--long' : '--short').trim(),
-        lineWidth: 1,
-        lineStyle: LineStyle.Dashed,
-      });
-    });
-    return () => {
-      if (seriesRef.current === series) for (const line of lines) series.removePriceLine(line);
-    };
-  }, [orders, connected, symbol, seriesRef, theme]);
-
-  return null;
-}

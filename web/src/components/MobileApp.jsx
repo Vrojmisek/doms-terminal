@@ -1,11 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CandlestickChart, Newspaper, Settings, Wallet } from 'lucide-react';
-import { useData, useUi } from '../store.js';
-import { fmtUsd } from '../format.js';
-import { HelpButton } from './WelcomeDialog.jsx';
+import { sizesFor, useData, useUi } from '../store.js';
+import { fmtSize, fmtUsd } from '../format.js';
 import { NewsFeed } from './NewsFeed.jsx';
 import { ChartPane } from './ChartGrid.jsx';
 import { AccountPanel } from './AccountPanel.jsx';
+import { HelpButton } from './WelcomeDialog.jsx';
 import { WatchButton, WatchlistOverlay } from './WatchlistOverlay.jsx';
 
 /** Compact header: account, connection, clock. */
@@ -23,7 +23,7 @@ function MobileTop() {
   const tone = !connected ? 'bad' : rtt == null || rtt < 150 ? 'ok' : rtt < 400 ? 'warn' : 'bad';
   return (
     <header className="m-top">
-      <span className={`env demo-badge env-${settings.mode}`}>{'DEMO'}</span>
+      <span className={`env demo-badge env-${settings.mode}`}>DEMO</span>
       <span className="m-equity">
         <small>Equity</small>
         <b>{fmtUsd(wallet?.equity)}</b>
@@ -43,13 +43,30 @@ function MobileTop() {
   );
 }
 
+/** Default amount for the chart context menu; quick buttons show all four. */
+function MobileSizes({ symbol }) {
+  const quickSizes = useUi((s) => s.quickSizes);
+  const shown = useUi((s) => sizesFor(s, symbol));
+  const size = useUi((s) => s.size);
+  const setSize = useUi((s) => s.setSize);
+  return (
+    <div className="m-sizes segmented" role="radiogroup" aria-label="Výchozí velikost pro nabídku grafu">
+      {quickSizes.map((s, i) => (
+        <button key={i} role="radio" aria-checked={size === s} className={size === s ? 'on' : ''} onClick={() => setSize(s)}>
+          ${fmtSize(shown[i] ?? s)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function MobileApp() {
   const [tab, setTab] = useState('news');
   const active = useUi((s) => s.active);
   const symbol = useUi((s) => s.charts[s.active]?.symbol);
   const positions = useData((s) => s.positions.length);
+  const watchOpen = useUi((s) => s.watchOpen);
   const newsCount = useData((s) => s.news.length);
-  const watchOpen = useUi(s => s.watchOpen);
   const seenNews = useRef(newsCount);
   const [unseen, setUnseen] = useState(0);
 
@@ -80,6 +97,7 @@ export function MobileApp() {
           <NewsFeed />
         </section>
         <section className="m-view m-chart" hidden={tab !== 'chart'}>
+          <MobileSizes symbol={symbol} />
           <ChartPane index={active} visible={tab === 'chart' && !watchOpen} />
         </section>
         <section className="m-view" hidden={tab !== 'account'}>

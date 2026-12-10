@@ -18,12 +18,12 @@ export function useTick(symbol) {
 /**
  * Price alerts on the chart: dotted yellow line + pill on the right (distance, drag to move, × to remove).
  */
-export function AlertLayer({ seriesRef, boxRef, symbol, theme }) {
+export function AlertLayer({ chartRef, seriesRef, boxRef, symbol, theme }) {
   const hasAlerts = useData((s) => s.alerts.some((a) => a.symbol === symbol));
-  return hasAlerts ? <AlertContent {...{ seriesRef, boxRef, symbol, theme }} /> : null;
+  return hasAlerts ? <AlertContent {...{ chartRef, seriesRef, boxRef, symbol, theme }} /> : null;
 }
 
-function AlertContent({ seriesRef, boxRef, symbol, theme }) {
+function AlertContent({ chartRef, seriesRef, boxRef, symbol, theme }) {
   const all = useData((s) => s.alerts);
   const alerts = all.filter((a) => a.symbol === symbol);
   const price = useData((s) => s.prices[symbol]?.[0]);
@@ -34,6 +34,7 @@ function AlertContent({ seriesRef, boxRef, symbol, theme }) {
   const pills = useRef(new Map()); // id -> element
   const values = useRef(new Map()); // id -> price the pill follows
   const lines = useRef(new Map()); // id -> native price line
+  const syncRef = useRef(null);
 
   const shown = alerts.map((a) => (drag?.id === a.id ? { ...a, price: drag.price } : a));
   values.current = new Map(shown.map((a) => [a.id, a.price]));
@@ -73,31 +74,56 @@ function AlertContent({ seriesRef, boxRef, symbol, theme }) {
     [seriesRef, symbol],
   );
 
-  // Pills follow their price every frame.
+  // Pills follow their price on chart updates without idle 60fps rAF or per-frame layout reads.
   const count = shown.length;
   useEffect(() => {
     if (!count) return undefined;
-    let raf;
-    const tick = () => {
-      const series = seriesRef.current;
-      const h = boxRef.current?.clientHeight || 0;
+    const chart = chartRef?.current;
+    const series = seriesRef.current;
+    if (!series) return undefined;
+    let raf = null;
+    let cachedH = 0;
+    const place = () => {
+      raf = null;
+      const paneH = typeof chart?.paneSize === 'function' ? chart.paneSize().height : 0;
+      const h = paneH > 0 ? paneH : (cachedH || (cachedH = boxRef.current?.clientHeight || 0));
       for (const [id, el] of pills.current) {
         const p = values.current.get(id);
-        const y = p && series ? series.priceToCoordinate(p) : null;
+        const y = p ? series.priceToCoordinate(p) : null;
         if (y == null || y < -10 || y > h + 10) {
           if (el.style.visibility !== 'hidden') el.style.visibility = 'hidden';
-        }
-        else {
+        } else {
           const transform = `translateY(${Math.round(y)}px) translateY(-50%)`;
           if (el.style.visibility !== 'visible') el.style.visibility = 'visible';
           if (el.style.transform !== transform) el.style.transform = transform;
         }
       }
-      raf = requestAnimationFrame(tick);
     };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [count, seriesRef, boxRef]);
+    const schedule = () => {
+      if (raf == null) raf = requestAnimationFrame(place);
+    };
+    const primitive = { updateAllViews: schedule };
+    const attached = typeof series.attachPrimitive === 'function';
+    if (attached) series.attachPrimitive(primitive);
+    const ro = typeof ResizeObserver === 'function' && boxRef.current
+      ? new ResizeObserver(() => { cachedH = 0; schedule(); })
+      : null;
+    if (ro) ro.observe(boxRef.current);
+    syncRef.current = schedule;
+    schedule();
+    return () => {
+      syncRef.current = null;
+      if (raf != null) cancelAnimationFrame(raf);
+      ro?.disconnect();
+      if (attached && seriesRef.current === series) {
+        try { series.detachPrimitive(primitive); } catch { /* disposed */ }
+      }
+    };
+  }, [count, chartRef, seriesRef, boxRef]);
+
+  useEffect(() => {
+    syncRef.current?.();
+  }, [key]);
 
   useEffect(() => {
     if (drag?.sent && !pending[`alert:${drag.id}`]) setDrag(null);
@@ -159,13 +185,15 @@ function AlertContent({ seriesRef, boxRef, symbol, theme }) {
  * Right-click menu on the chart: alert at the clicked price, TP/SL there, close 25–100 %.
  * On phones a long press opens it (browsers send contextmenu for it).
  */
-export function ChartMenu({ seriesRef, boxRef, symbol, onNewLevel, onManageLevels, onEditLevel }) {
+export function ChartMenu({ seriesRef, boxRef, symbol, trade = true, onNewLevel, onManageLevels, onEditLevel }) {
+  const orderType = useUi((s) => s.orderType);
+  const slippage = useUi((s) => s.slippage);
   const [menu, setMenu] = useState(null); // { x, y, price }
   const ref = useRef(null);
   const round = useTick(symbol);
   const position = useData((s) => s.positions.find((p) => p.symbol === symbol));
   const live = useData((s) => menu ? s.prices[symbol]?.[0] : undefined) ?? position?.mark;
-  const canTrade = useData((s) => s.connected && s.settings.canTrade);
+  const canTrade = useData((s) => s.connected && s.settings.hasKeys);
   const alertCount = useData((s) => s.alerts.filter((a) => a.symbol === symbol).length);
   const slBusy = useData((s) => Boolean(s.pending[`${symbol}:splitSl`]));
   const tpBusy = useData((s) => Boolean(s.pending[`${symbol}:splitTp`]));
@@ -280,7 +308,8 @@ export function ChartMenu({ seriesRef, boxRef, symbol, onNewLevel, onManageLevel
   </>);
 
   let tpsl = null;
-  if (position) {
+  // Watchlist charts: alerts and lines only, never TP/SL or closing.
+  if (position && trade) {
     const long = position.side === 'Buy';
     const pnl = (p - position.entry) * position.size * (long ? 1 : -1);
     const validTp = Number.isFinite(live) && (long ? p > live : p < live);
@@ -353,10 +382,10 @@ export function ChartMenu({ seriesRef, boxRef, symbol, onNewLevel, onManageLevel
           </button>
         ))}
         <div className="cm-sep" />
-        <div className="cm-row cm-close-row" role="group" aria-label="Zavřít pozici trhem">
-          <span>Zavřít · market</span>
+        <div className="cm-row cm-close-row" role="group" aria-label={orderType === 'Limit' ? `Zavřít pozici limitem ${String(slippage).replace('.', ',')} %` : 'Zavřít pozici trhem'}>
+          <span>{orderType === 'Limit' ? `Zavřít · limit ${String(slippage).replace('.', ',')} %` : 'Zavřít · market'}</span>
           {[25, 50, 75, 100].map((pct) => (
-            <button key={pct} className="cm-pct" disabled={!canTrade} onClick={run(() => closePosition(symbol, pct))} title={fmtCloseAction(pct)} aria-label={fmtCloseAction(pct)}>
+            <button key={pct} className="cm-pct" disabled={!canTrade} onClick={run(() => closePosition(symbol, pct))} title={fmtCloseAction(pct, orderType, slippage)} aria-label={fmtCloseAction(pct, orderType, slippage)}>
               {pct}%
             </button>
           ))}

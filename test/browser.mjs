@@ -20,13 +20,14 @@ async function prepare(context) {
   await context.route('**/api/news', (route) => route.fulfill({ contentType: 'application/xml', body: rss }));
   await context.route('**/api/tickers', async route => {
     const at=await route.request().frame().evaluate(()=>Date.now());
-    await route.fulfill({json:{mode:'live-equity-perps',source:'Hyperliquid · trade[XYZ]',at,prices:{AAPL:[225,1.1],MSFT:[450,.6],NVDA:[140,2],AMZN:[254,.2],GOOGL:[286,.8],META:[624,.9],TSLA:[414,1.2],IBM:[272,.3]},funding:{AAPL:0.00005,MSFT:-0.0001}}});
+    await route.fulfill({json:{mode:'live-equity-perps',source:'Hyperliquid · trade[XYZ]',at,prices:{AAPL:[225,1.1],MSFT:[450,.6],NVDA:[140,2],AMZN:[254,.2],GOOGL:[286,.8],META:[624,.9],TSLA:[414,1.2],IBM:[272,.3],SP500:[6850,.4]},funding:{AAPL:0.00005,MSFT:-0.0001},volume:{AAPL:2e8,MSFT:1.5e8,NVDA:3e8,AMZN:9e7,GOOGL:8e7,META:7e7,TSLA:2.5e8,IBM:2e7,SP500:4e8}}});
   });
   await context.route('**/api/kline?**', async route => {
     const now=await route.request().frame().evaluate(()=>Date.now());
     const query=new URL(route.request().url()).searchParams;
     const symbol=query.get('symbol');
-    const price={AAPL:225,MSFT:450,NVDA:140,AMZN:254,GOOGL:286,META:624,TSLA:414,IBM:272}[symbol];
+    const price={AAPL:225,MSFT:450,NVDA:140,AMZN:254,GOOGL:286,META:624,TSLA:414,IBM:272,SP500:6850}[symbol];
+    if (query.has('end')) { await route.fulfill({json:[]}); return; }
     const step=(Number(query.get('interval')) || 1440)*60;
     const end=Math.floor(now/(step*1000))*step;
     await route.fulfill({json:[{time:end-2*step,open:price-2,high:price+1,low:price-3,close:price-1,volume:120},{time:end-step,open:price-1,high:price+2,low:price-2,close:price+1,volume:200},{time:end,open:price+1,high:price+2,low:price-1,close:price,volume:80}]});
@@ -99,13 +100,15 @@ try {
   checks.push('Ctrl-click places and cancels a resting chart limit without a network write');
 
   await page.getByRole('button', { name: 'Přidat do watchlistu', exact: true }).click();
-  await page.getByRole('button', { name: 'Watchlist', exact: true }).click();
+  await page.locator('.topbar').getByRole('button', { name: /^Watchlist/ }).click();
   const watch = page.getByRole('dialog', { name: 'Watchlist', exact: true });
   await expect(watch.locator('.wl-cell[data-symbol="AAPL"] canvas').first()).toBeVisible();
   await watch.getByRole('button', { name: 'Přidat akcii', exact: true }).click();
   await page.getByRole('textbox', { name: 'Hledat akcii' }).fill('MSFT');
   await page.getByRole('option', { name: /MSFT/ }).click();
-  await watch.getByRole('radio', { name: '5m', exact: true }).click();
+  await watch.locator('.wl-cell[data-symbol="MSFT"]').getByRole('radio', { name: '5m', exact: true }).click();
+  await expect(watch.locator('.wl-cell[data-symbol="MSFT"]').getByRole('radio', { name: '5m', exact: true })).toHaveAttribute('aria-checked', 'true');
+  await expect(watch.locator('.wl-cell[data-symbol="AAPL"]').getByRole('radio', { name: '5m', exact: true })).toHaveAttribute('aria-checked', 'false');
   await expect(watch.locator('.wl-cell')).toHaveCount(2);
   await expect(watch.locator('.wl-chart-status')).toHaveCount(0);
   await expect(page.locator('.news-title').first()).toBeVisible();
@@ -114,7 +117,18 @@ try {
   await chart.press('m');
   await expect(page.getByRole('textbox', { name: 'Hledat akcii' })).toHaveValue('m');
   await page.keyboard.press('Escape');
-  checks.push('Watchlist charts use the selected interval, and chart typing seeds equity search');
+  checks.push('Watchlist cells keep their own interval, and chart typing seeds equity search');
+  await page.locator('.topbar').getByRole('button', { name: 'Síla', exact: true }).click();
+  const strength = page.getByRole('dialog', { name: 'Relativní síla', exact: true });
+  await expect(strength.getByRole('radio', { name: 'Mag 7', exact: true })).toHaveAttribute('aria-checked', 'true');
+  await expect(strength.locator('.spag-pill')).toHaveCount(8);
+  await expect(strength.locator('.spag-pill[data-symbol="SP500"]')).toHaveCount(1);
+  await expect(strength).toContainText('S&P 500');
+  await strength.getByRole('button', { name: 'Zavřít relativní sílu' }).click();
+  await expect(strength).toHaveCount(0);
+  await expect(page.locator('.today-pill')).toBeVisible();
+  await expect(page.locator('.sb-order b')).not.toHaveText('–');
+  checks.push('Relative strength compares Mag 7 against S&P 500; today PnL and the last virtual order are shown');
 
   await page.getByRole('button', { name: 'Nastavení', exact: true }).click();
   await page.getByRole('button', { name: 'Obnovit účet', exact: true }).click();
@@ -144,7 +158,7 @@ try {
   await expect(page.locator('.wallet')).toContainText('$10,000.00');
   await expect(page.locator('.account tbody tr')).toHaveCount(0);
   assert.equal(await page.evaluate(() => Object.keys(localStorage).some((k) => /account|secret|key/i.test(k)) || /closedPnl|balance|wallet/.test(localStorage.getItem('doms-equity-demo-ui'))), false);
-  await expect(page.locator('.watch-count')).toHaveText('2');
+  await expect(page.locator('.watch-count')).toHaveText('2/9');
   checks.push('Reload discards positions; account and credentials are not persisted');
   const firstHeadline=await page.locator('.news-title').first().innerText();
   const arrivals=[];

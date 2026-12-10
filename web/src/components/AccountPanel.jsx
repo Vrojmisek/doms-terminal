@@ -3,12 +3,12 @@ import * as Tabs from '@radix-ui/react-tabs';
 import { X } from 'lucide-react';
 import { useData, useUi } from '../store.js';
 import { cancelOrder, closePosition, removeAlert } from '../server.js';
-import { baseOf, fmtPct, fmtPrice, fmtUsd } from '../format.js';
+import { baseOf, fmtCloseAction, fmtPct, fmtPrice, fmtUsd } from '../format.js';
 import { PnlSummary } from './PnlDashboard.jsx';
 
 const tone = (v) => (v > 0 ? 'up' : v < 0 ? 'down' : '');
-const fmtDateTime = (ms) =>
-  new Date(ms).toLocaleString('cs-CZ', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
+const DATE_TIME = new Intl.DateTimeFormat('cs-CZ', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
+const fmtDateTime = (ms) => (Number.isFinite(new Date(ms).getTime()) ? DATE_TIME.format(ms) : '–');
 
 function SymbolLink({ symbol }) {
   const showOnActive = useUi((s) => s.showOnActive);
@@ -28,9 +28,11 @@ function Empty({ children }) {
 }
 
 function PositionsTab() {
+  const orderType = useUi((s) => s.orderType);
+  const slippage = useUi((s) => s.slippage);
   const positions = useData((s) => s.positions);
-  const prices = useData((s) => s.prices);
-  const pending = useData((s) => s.pending);
+  const syncState = useData((s) => s.positionSync.state);
+  if (syncState !== 'ok') return <div className="empty" role="status">{syncState === 'error' ? 'Pozice se nepodařilo ověřit na Bybitu. Automaticky zkouším znovu.' : 'Ověřuji aktuální pozice na Bybitu…'}</div>;
   if (!positions.length) return <Empty>Žádné otevřené pozice. Long nebo Short u zprávy nebo grafu ji otevře.</Empty>;
   return (
     <table className="table">
@@ -46,56 +48,61 @@ function PositionsTab() {
           <th className="num">PnL</th>
           <th className="num">ROE</th>
           <th className="num">TP / SL</th>
-          <th className="num">Zavřít trhem</th>
+          <th className="num">{orderType === 'Limit' ? `Zavřít · limit ${String(slippage).replace('.', ',')} %` : 'Zavřít · market'}</th>
         </tr>
       </thead>
       <tbody>
-        {positions.map((p) => {
-          const price = prices[p.symbol]?.[0] ?? p.mark;
-          const dir = p.side === 'Buy' ? 1 : -1;
-          const pnl = Number.isFinite(price) ? (price - p.entry) * p.size * dir : p.pnl;
-          const margin = (p.entry * p.size) / (p.leverage || 1);
-          return (
-            <tr key={p.symbol}>
-              <td>
-                <SymbolLink symbol={p.symbol} />
-                <span className="lev">{p.leverage}×</span>
-              </td>
-              <td>
-                <Side long={p.side === 'Buy'} />
-              </td>
-              <td className="num">{p.sizeStr}</td>
-              <td className="num">{fmtUsd(price * p.size, 0)}</td>
-              <td className="num">{fmtPrice(p.entry)}</td>
-              <td className="num">{fmtPrice(price)}</td>
-              <td className="num muted">{p.liq ? fmtPrice(p.liq) : '–'}</td>
-              <td className={`num strong ${tone(pnl)}`}>{fmtUsd(pnl)}</td>
-              <td className={`num ${tone(pnl)}`}>{margin ? fmtPct((pnl / margin) * 100) : '–'}</td>
-              <td className="num">
-                <span className="tpsl-cell">
-                  <span className="up">{p.tp ? fmtPrice(p.tp) : '–'}</span>
-                  <span className="down">{p.sl ? fmtPrice(p.sl) : '–'}</span>
-                </span>
-              </td>
-              <td className="num">
-                <span className="close-pcts">
-                  {[25, 50, 75, 100].map((pct) => {
-                    const busy = Boolean(pending[`${p.symbol}:close:${pct}`]);
-                    return (
-                      <button key={pct} className="ghost-button" disabled={busy} onClick={() => closePosition(p.symbol, pct)} title={`Zavřít ${pct} % trhem`}>
-                        {busy ? '…' : `${pct}%`}
-                      </button>
-                    );
-                  })}
-                </span>
-              </td>
-            </tr>
-          );
-        })}
+        {positions.map((p) => (
+          <PositionRow key={p.symbol} p={p} orderType={orderType} slippage={slippage} />
+        ))}
       </tbody>
     </table>
   );
 }
+
+const PositionRow = React.memo(function PositionRow({ p, orderType, slippage }) {
+  const price = useData((s) => s.prices[p.symbol]?.[0]) ?? p.mark;
+  const closeBusy = useData((s) => [25, 50, 75, 100].map((pct) => (s.pending[`${p.symbol}:close:${pct}`] ? 1 : 0)).join(''));
+  const dir = p.side === 'Buy' ? 1 : -1;
+  const pnl = Number.isFinite(price) ? (price - p.entry) * p.size * dir : p.pnl;
+  const margin = (p.entry * p.size) / (p.leverage || 1);
+  return (
+    <tr>
+      <td>
+        <SymbolLink symbol={p.symbol} />
+        <span className="lev">{p.leverage}×</span>
+      </td>
+      <td>
+        <Side long={p.side === 'Buy'} />
+      </td>
+      <td className="num">{p.sizeStr}</td>
+      <td className="num">{fmtUsd(price * p.size, 0)}</td>
+      <td className="num">{fmtPrice(p.entry)}</td>
+      <td className="num">{fmtPrice(price)}</td>
+      <td className="num muted">{p.liq ? fmtPrice(p.liq) : '–'}</td>
+      <td className={`num strong ${tone(pnl)}`}>{fmtUsd(pnl)}</td>
+      <td className={`num ${tone(pnl)}`}>{margin ? fmtPct((pnl / margin) * 100) : '–'}</td>
+      <td className="num">
+        <span className="tpsl-cell">
+          <span className="up">{p.tp ? fmtPrice(p.tp) : '–'}</span>
+          <span className="down">{p.sl ? fmtPrice(p.sl) : '–'}</span>
+        </span>
+      </td>
+      <td className="num">
+        <span className="close-pcts">
+          {[25, 50, 75, 100].map((pct, k) => {
+            const busy = closeBusy[k] === '1';
+            return (
+              <button key={pct} className="ghost-button" disabled={busy} onClick={() => closePosition(p.symbol, pct)} title={fmtCloseAction(pct, orderType, slippage)} aria-label={fmtCloseAction(pct, orderType, slippage)}>
+                {busy ? '…' : `${pct}%`}
+              </button>
+            );
+          })}
+        </span>
+      </td>
+    </tr>
+  );
+});
 
 function OrdersTab() {
   const orders = useData((s) => s.orders);
@@ -192,9 +199,9 @@ function HistoryTab() {
 
 function AlertsTab() {
   const list = useData((s) => s.alerts);
-  const prices = useData((s) => s.prices);
-  if (!list.length) return <Empty>Žádné alerty. Klikni pravým tlačítkem do grafu → „Alert na …“.</Empty>;
   return (
+    <>
+    {!list.length ? <Empty>Žádné alerty. Klikni pravým tlačítkem do grafu → „Alert na …“.</Empty> :
     <table className="table">
       <thead>
         <tr>
@@ -207,30 +214,48 @@ function AlertsTab() {
         </tr>
       </thead>
       <tbody>
-        {list.map((a) => {
-          const now = prices[a.symbol]?.[0];
-          const dist = now ? ((a.price - now) / now) * 100 : null;
-          return (
-            <tr key={a.id}>
-              <td>
-                <SymbolLink symbol={a.symbol} />
-              </td>
-              <td className="mono">
-                {a.dir === 'up' ? '↑ nad' : '↓ pod'} {fmtPrice(a.price)}
-              </td>
-              <td className="num">{fmtPrice(now)}</td>
-              <td className="num">{fmtPct(dist)}</td>
-              <td className="mono muted">{fmtDateTime(a.createdAt)}</td>
-              <td className="num">
-                <button className="icon-button small" onClick={() => removeAlert(a)} aria-label="Smazat alert" title="Smazat alert">
-                  <X size={14} />
-                </button>
-              </td>
-            </tr>
-          );
-        })}
+        {list.map((a) => <AlertRow key={a.id} a={a} />)}
       </tbody>
-    </table>
+    </table>}
+    </>
+  );
+}
+
+const AlertRow = React.memo(function AlertRow({ a }) {
+  const now = useData((s) => s.prices[a.symbol]?.[0]);
+  const dist = now ? ((a.price - now) / now) * 100 : null;
+  return (
+    <tr>
+      <td>
+        <SymbolLink symbol={a.symbol} />
+      </td>
+      <td className="mono">
+        {a.dir === 'up' ? '↑ nad' : '↓ pod'} {fmtPrice(a.price)}
+      </td>
+      <td className="num">{fmtPrice(now)}</td>
+      <td className="num">{fmtPct(dist)}</td>
+      <td className="mono muted">{fmtDateTime(a.createdAt)}</td>
+      <td className="num">
+        <button className="icon-button small" onClick={() => removeAlert(a)} aria-label="Smazat alert" title="Smazat alert">
+          <X size={14} />
+        </button>
+      </td>
+    </tr>
+  );
+});
+
+/** Sum of live PnL; a number selector, so it re-renders only when the total changes. */
+function UnrealizedTotal({ positions }) {
+  const totalPnl = useData((s) =>
+    positions.reduce((sum, p) => {
+      const price = s.prices[p.symbol]?.[0] ?? p.mark;
+      return sum + (Number.isFinite(price) ? (price - p.entry) * p.size * (p.side === 'Buy' ? 1 : -1) : p.pnl);
+    }, 0),
+  );
+  return (
+    <span className={`tabs-aside ${tone(totalPnl)}`}>
+      Nerealizováno <b>{fmtUsd(totalPnl)}</b>
+    </span>
   );
 }
 
@@ -238,22 +263,17 @@ export function AccountPanel() {
   const tab = useUi((s) => s.accountTab);
   const setTab = useUi((s) => s.setAccountTab);
   const positions = useData((s) => s.positions);
-  const prices = useData((s) => s.prices);
   const orders = useData((s) => s.orders.length);
   const history = useData((s) => s.closedPnl.length);
   const alertCount = useData((s) => s.alerts.length);
   const ready = useData((s) => s.connected);
-
-  const totalPnl = positions.reduce((sum, p) => {
-    const price = prices[p.symbol]?.[0] ?? p.mark;
-    return sum + (Number.isFinite(price) ? (price - p.entry) * p.size * (p.side === 'Buy' ? 1 : -1) : p.pnl);
-  }, 0);
+  const positionsVerified = useData((s) => s.positionSync.state === 'ok');
 
   return (
     <Tabs.Root className="panel account" value={tab} onValueChange={setTab}>
       <Tabs.List className="tabs" aria-label="Účet">
         <Tabs.Trigger value="positions" className="tab">
-          Pozice <span className="count">{positions.length}</span>
+          Pozice <span className="count">{positionsVerified ? positions.length : '–'}</span>
         </Tabs.Trigger>
         <Tabs.Trigger value="orders" className="tab">
           Čekající <span className="count">{orders}</span>
@@ -267,11 +287,7 @@ export function AccountPanel() {
         <Tabs.Trigger value="alerts" className="tab">
           Alerty <span className="count">{alertCount}</span>
         </Tabs.Trigger>
-        {positions.length > 0 && (
-          <span className={`tabs-aside ${tone(totalPnl)}`}>
-            Nerealizováno <b>{fmtUsd(totalPnl)}</b>
-          </span>
-        )}
+        {positions.length > 0 && <UnrealizedTotal positions={positions} />}
       </Tabs.List>
       <div className="account-scroll">
         {!ready ? (

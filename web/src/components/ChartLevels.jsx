@@ -51,7 +51,7 @@ function LevelEditor({ level, levels, onSelect, onClose, round }) {
   );
 }
 
-function LevelLine({ level, chartRef, seriesRef, boxRef, handles, round, onEdit }) {
+function LevelLine({ level, chartRef, seriesRef, boxRef, handles, syncRef, round, onEdit }) {
   const handle = useRef(null);
   const native = useRef(null);
   const drag = useRef(null);
@@ -80,6 +80,7 @@ function LevelLine({ level, chartRef, seriesRef, boxRef, handles, round, onEdit 
     if (cancel) {
       price.current = level.price;
       native.current.applyOptions({ price: level.price });
+      syncRef.current?.();
     } else if (start.moved) {
       useUi.getState().updateLevel(level.id, { price: price.current });
     }
@@ -127,6 +128,7 @@ function LevelLine({ level, chartRef, seriesRef, boxRef, handles, round, onEdit 
         start.moved = true;
         price.current = p;
         native.current.applyOptions({ price: p });
+        syncRef.current?.();
       }}
       onPointerUp={(e) => finish(e, false)} onPointerCancel={(e) => finish(e, true)} onLostPointerCapture={(e) => finish(e, true)}>
       {level.locked ? <LockKeyhole size={12} /> : <GripHorizontal size={14} />}
@@ -134,26 +136,30 @@ function LevelLine({ level, chartRef, seriesRef, boxRef, handles, round, onEdit 
   );
 }
 
-export const ChartLevels = React.memo(function ChartLevels({ chartRef, boxRef, seriesRef, symbol }) {
+export const ChartLevels = React.memo(function ChartLevels({ chartRef, boxRef, seriesRef, symbol, trade = true }) {
   const all = useUi((s) => s.levels);
   const levels = useMemo(() => all.filter((l) => l.symbol === symbol), [all, symbol]);
   const [selected, select] = useState(null);
   const [placing, setPlacing] = useState(false);
   const handles = useRef(new Map());
+  const syncRef = useRef(null);
   const editing = levels.find((l) => l.id === selected);
   const round = useTick(symbol);
   const hasLevels = levels.length > 0;
   useEffect(() => {
-    if (!hasLevels) return;
+    if (!hasLevels) return undefined;
     const chart = chartRef.current;
     const series = seriesRef.current;
-    let frame;
+    if (!chart || !series) return undefined;
+    let frame = null;
     const position = () => {
-      const height = boxRef.current.clientHeight - chart.timeScale().height();
-      const width = chart.timeScale().width() + 'px';
-      const positions = [...handles.current.values()].map(({ el, price }) => ({ el, y: series.priceToCoordinate(price.current) }));
-      // Read chart geometry once, then apply changed positions together.
-      for (const { el, y } of positions) {
+      frame = null;
+      const pane = typeof chart.paneSize === 'function' ? chart.paneSize() : null;
+      const height = pane?.height > 0 ? pane.height : (boxRef.current?.clientHeight || 0) - chart.timeScale().height();
+      const width = (pane?.width > 0 ? pane.width : chart.timeScale().width()) + 'px';
+      for (const { el, price } of handles.current.values()) {
+        if (!el) continue;
+        const y = series.priceToCoordinate(price.current);
         const outside = y == null || y < 0 || y >= height;
         if (el.hidden !== outside) el.hidden = outside;
         if (!outside) {
@@ -162,11 +168,34 @@ export const ChartLevels = React.memo(function ChartLevels({ chartRef, boxRef, s
           if (el.style.width !== width) el.style.width = width;
         }
       }
-      frame = requestAnimationFrame(position);
     };
-    frame = requestAnimationFrame(position);
-    return () => cancelAnimationFrame(frame);
+    const schedule = () => {
+      if (frame == null) frame = requestAnimationFrame(position);
+    };
+    const primitive = { updateAllViews: schedule };
+    const attached = typeof series.attachPrimitive === 'function';
+    if (attached) series.attachPrimitive(primitive);
+    const ts = chart.timeScale?.();
+    ts?.subscribeSizeChange?.(schedule);
+    const ro = typeof ResizeObserver === 'function' && boxRef.current
+      ? new ResizeObserver(schedule)
+      : null;
+    if (ro) ro.observe(boxRef.current);
+    syncRef.current = schedule;
+    schedule();
+    return () => {
+      syncRef.current = null;
+      if (frame != null) cancelAnimationFrame(frame);
+      ro?.disconnect();
+      try { ts?.unsubscribeSizeChange?.(schedule); } catch { /* disposed */ }
+      if (attached && seriesRef.current === series) {
+        try { series.detachPrimitive(primitive); } catch { /* disposed */ }
+      }
+    };
   }, [hasLevels, chartRef, seriesRef, boxRef]);
+  useEffect(() => {
+    syncRef.current?.();
+  }, [levels]);
   const add = useCallback((price) => {
     if (!(price > 0) || !Number.isFinite(price)) return;
     const id = Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
@@ -206,8 +235,8 @@ export const ChartLevels = React.memo(function ChartLevels({ chartRef, boxRef, s
       onClick={togglePlacing}>
       <Minus size={16} />{placing && 'Vyber cenu v grafu'}
     </button>
-    {levels.map((level) => <LevelLine key={level.id} {...{ level, chartRef, boxRef, seriesRef, handles, round }} onEdit={select} />)}
-    <ChartMenu {...{ seriesRef, boxRef, symbol }} onNewLevel={add} onEditLevel={select} onManageLevels={levels.length ? () => select(levels[0].id) : null} />
+    {levels.map((level) => <LevelLine key={level.id} {...{ level, chartRef, boxRef, seriesRef, handles, syncRef, round }} onEdit={select} />)}
+    <ChartMenu {...{ seriesRef, boxRef, symbol, trade }} onNewLevel={add} onEditLevel={select} onManageLevels={levels.length ? () => select(levels[0].id) : null} />
     {editing && <LevelEditor key={editing.id} level={editing} levels={levels} round={round} onSelect={select} onClose={() => select(null)} />}
   </>;
 });

@@ -8,11 +8,12 @@ import { PositionLayer } from './ChartPosition.jsx';
 import { AlertLayer } from './ChartAlerts.jsx';
 import { ChartLevels } from './ChartLevels.jsx';
 import { ChartRuler } from './ChartRuler.jsx';
-import { ChartLimitEntry, ChartLimitOrders } from './ChartLimitEntry.jsx';
+import { ChartLimitEntry } from './ChartLimitEntry.jsx';
+import { ChartLimitOrders } from './ChartLimitOrders.jsx';
 import { TradeGroup } from './TradeGroup.jsx';
 import { ChartFunding } from './ChartFunding.jsx';
 import { useData, useUi } from '../store.js';
-import { subscribe, loadHistory, toggleWatch } from '../server.js';
+import { subscribe, loadHistory, toggleWatch, WATCH_LIMIT } from '../server.js';
 import { baseOf, fmtPct, fmtPrice } from '../format.js';
 import { roundToTick } from '../splitSl.js';
 
@@ -26,8 +27,8 @@ function ChartQuote({ symbol }) {
 }
 
 function WatchStar({ symbol }) {
-  const watched = useUi((s) => s.watchlist.symbols.includes(symbol));
-  const full = useUi((s) => s.watchlist.symbols.length >= 8);
+  const watched = useData((s) => s.watchlist.symbols.includes(symbol));
+  const full = useData((s) => s.watchlist.symbols.length >= WATCH_LIMIT);
   const label = watched ? 'Odebrat z watchlistu' : full ? 'Watchlist je plný' : 'Přidat do watchlistu';
   return <button type="button" className={`icon-button watch-star ${watched ? 'on' : ''}`} aria-label={label} title={label}
     aria-pressed={watched} disabled={!watched && full} onClick={() => toggleWatch(symbol)}>
@@ -35,6 +36,8 @@ function WatchStar({ symbol }) {
   </button>;
 }
 
+
+// Hyperliquid candle snapshots start at one minute; the live terminal's 1s/5s charts are built from its own trade stream.
 const INTERVALS = [
   ['1', '1m'],
   ['5', '5m'],
@@ -65,13 +68,16 @@ const VOLUME_MODES = [
 // Volume lives in the bottom strip; candles keep the space above it.
 const VOL_MARGINS = { top: 0.84, bottom: 0 };
 const PRICE_MARGINS = { on: { top: 0.1, bottom: 0.2 }, off: { top: 0.12, bottom: 0.08 } };
-// Short-lived previews keep recently visited charts visible while fresh history loads.
+// Short-lived previews keep recently visited charts & timeframes instant while fresh bars merge in.
 const historyCache = new Map();
-const HISTORY_PREVIEW_MS = 30_000;
-const HISTORY_PREVIEW_LIMIT = 12;
+// Demo candles are polled every 10 s, so a cached preview older than that is refreshed straight away.
+const HISTORY_PREVIEW_MS = 5 * 60_000;
+const HISTORY_PREVIEW_LIMIT = 40;
+const HISTORY_CACHE_MAX_BARS = 6000;
+const BACKFILL_EDGE_BARS = 80;
 
 /** Volume as coloured bars (per candle) or a smooth filled area, in its own hidden scale at the bottom. */
-/** Actual trade volume supplied with the venue's candle snapshots. */
+/** Actual trade volume supplied with the venue's candle snapshots (contract units). */
 const barVolume = (bar) => bar.volume || 0;
 function volumePoint(bar, mode, t, source) {
   const value = barVolume(bar, source);
@@ -99,7 +105,6 @@ function VolumeMenu({ value, onChange, source, onSource }) {
           <DropdownMenu.Separator className="menu-sep" />
           <DropdownMenu.Label className="menu-label">Objem kontraktů</DropdownMenu.Label>
           {[
-
             ['hyperliquid', 'Hyperliquid · trade[XYZ]'],
           ].map(([v, label]) => (
             <DropdownMenu.Item key={v} className="menu-item" onSelect={() => onSource(v)}>
@@ -172,7 +177,7 @@ export function ChartPane({ index, visible = true }) {
   const setPref = useUi((s) => s.setPref);
   const { symbol, interval } = chart;
 
-  const market = useData((s) => s.markets.find((m) => m.symbol === symbol));
+  const market = useData((s) => s.marketsBySymbol?.[symbol]);
   const news = useData((s) => s.news);
   const boxRef = useRef(null);
   const chartRef = useRef(null);
@@ -180,6 +185,7 @@ export function ChartPane({ index, visible = true }) {
   const volRef = useRef(null); // volume series (bars or area), null when off
   const barsRef = useRef([]); // loaded bars, so the volume can be redrawn when its style changes
   const plottedKey = useRef(null);
+  const markersKeyRef = useRef('');
   const colorsRef = useRef(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -255,16 +261,6 @@ export function ChartPane({ index, visible = true }) {
     };
   }, []);
 
-  // Mobile charts stay mounted while hidden. Follow the newest candle only after
-  // auto-size has measured the newly visible pane, rather than a zero-width box.
-  useEffect(() => {
-    if (!visible) return;
-    let frame=requestAnimationFrame(()=>{
-      frame=requestAnimationFrame(()=>chartRef.current?.timeScale().scrollToRealTime());
-    });
-    return ()=>cancelAnimationFrame(frame);
-  }, [visible]);
-
   // Theme colours come from CSS tokens.
   useEffect(() => {
     const t = themeColors();
@@ -327,10 +323,22 @@ export function ChartPane({ index, visible = true }) {
   }, [volume, theme]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(drawVolume, [volSource]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Load history, then merge candle updates from the public poller.
+  // Mobile charts stay mounted while hidden. Follow the newest candle only after
+  // auto-size has measured the newly visible pane, rather than a zero-width box.
+  useEffect(() => {
+    if (!visible) return;
+    let frame=requestAnimationFrame(()=>{
+      frame=requestAnimationFrame(()=>chartRef.current?.timeScale().scrollToRealTime());
+    });
+    return ()=>cancelAnimationFrame(frame);
+  }, [visible]);
+
+  // History from the public candle API (2,000 bars upfront + seamless scroll-back backfill), then polled candle updates.
   useEffect(() => {
     let cancelled = false;
     let historyLoading = true;
+    let backfilling = false;
+    let hasMore = true;
     let frame = null;
     const controller = new AbortController();
     const received = new Map();
@@ -339,14 +347,13 @@ export function ChartPane({ index, visible = true }) {
     plottedKey.current = cacheKey;
     const cached = historyCache.get(cacheKey);
     const preview = cached && Date.now() - cached.at < HISTORY_PREVIEW_MS ? cached.bars.slice() : [];
-    setLoading(true);
+    setLoading(preview.length === 0);
     setLoadError(false);
     barsRef.current = preview;
     seriesRef.current.setData(preview);
     drawVolume();
     const secondsChart = interval.startsWith('s');
     chartRef.current.applyOptions({ timeScale: { secondsVisible: secondsChart, barSpacing: secondsChart ? 5 : 6 } });
-    // A manually dragged/zoomed price axis switches auto-scale off and keeps the old coin's
     // A previous instrument's price range can hide the new candles. Fit again on a symbol or interval change.
     const fitNewCoin = () => {
       const c = chartRef.current;
@@ -374,24 +381,82 @@ export function ChartPane({ index, visible = true }) {
       }
       pending.clear();
     };
+    const loadOlder = () => {
+      if (cancelled || historyLoading || backfilling || !hasMore) return;
+      const oldest = barsRef.current[0]?.time;
+      if (!oldest) return;
+      backfilling = true;
+      loadHistory(symbol, interval, controller.signal, { end: oldest })
+        .then((older) => {
+          if (cancelled || !Array.isArray(older)) return;
+          const cur = barsRef.current;
+          const firstCurTime = cur[0]?.time ?? Infinity;
+          const freshOlder = older.filter((b) => b.time < firstCurTime);
+          if (!freshOlder.length) {
+            hasMore = false;
+            return;
+          }
+          if (older.length < 200) hasMore = false;
+          const c = chartRef.current;
+          const prevRange = c?.timeScale().getVisibleLogicalRange();
+          const combined = [...freshOlder, ...cur];
+          barsRef.current = combined;
+          seriesRef.current?.setData(combined);
+          drawVolume();
+          if (prevRange && c) {
+            c.timeScale().setVisibleLogicalRange({
+              from: prevRange.from + freshOlder.length,
+              to: prevRange.to + freshOlder.length,
+            });
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          backfilling = false;
+        });
+    };
+    const onRangeChange = (range) => {
+      if (range && range.from < BACKFILL_EDGE_BARS) loadOlder();
+    };
+    const ts = chartRef.current?.timeScale();
+    if (hasMore) ts?.subscribeVisibleLogicalRangeChange(onRangeChange);
     loadHistory(symbol, interval, controller.signal)
       .then((bars) => {
         if (cancelled) return;
         if (!Array.isArray(bars)) throw new Error('Invalid history response');
-        const merged = new Map(bars.map((bar) => [bar.time, bar]));
+        const hadPreview = preview.length > 0;
+        const c = chartRef.current;
+        const prevRange = hadPreview ? c?.timeScale().getVisibleLogicalRange() : null;
+        const firstPrevTime = barsRef.current[0]?.time;
+        const merged = new Map(barsRef.current.map((bar) => [bar.time, bar]));
+        for (const bar of bars) merged.set(bar.time, bar);
         // Live messages received during the request are newer than its snapshot.
         for (const [time, bar] of received) merged.set(time, bar);
         const combined = [...merged.values()].sort((a, b) => a.time - b.time);
+        if (bars.length < 200) hasMore = false;
         historyLoading = false;
         received.clear();
         pending.clear();
         barsRef.current = combined;
         seriesRef.current.setData(combined);
         drawVolume();
-        fitNewCoin();
+        if (hadPreview && prevRange && c) {
+          let addedLeft = 0;
+          if (firstPrevTime != null) {
+            for (const b of combined) {
+              if (b.time < firstPrevTime) addedLeft++;
+              else break;
+            }
+          }
+          if (addedLeft > 0) {
+            c.timeScale().setVisibleLogicalRange({ from: prevRange.from + addedLeft, to: prevRange.to + addedLeft });
+          }
+        } else {
+          fitNewCoin();
+        }
       })
       .catch(() => {
-        if (!cancelled) setLoadError(true);
+        if (!cancelled && !barsRef.current.length) setLoadError(true);
       })
       .finally(() => {
         historyLoading = false;
@@ -399,7 +464,7 @@ export function ChartPane({ index, visible = true }) {
         if (!cancelled) setLoading(false);
       });
     const off = subscribe((m) => {
-      if (m.t === 'historyStatus' && m.symbol === symbol && m.interval === interval) { setLoadError(!m.ok); return; }
+      if (m.t === 'historyStatus' && m.symbol === symbol && m.interval === interval) { if (!barsRef.current.length) setLoadError(!m.ok); return; }
       if (m.t !== 'kline' || m.symbol !== symbol || m.interval !== interval) return;
       if (historyLoading) received.set(m.bar.time, m.bar);
       pending.set(m.bar.time, m.bar);
@@ -409,32 +474,38 @@ export function ChartPane({ index, visible = true }) {
       cancelled = true;
       controller.abort();
       if (frame != null) cancelAnimationFrame(frame);
+      try { ts?.unsubscribeVisibleLogicalRangeChange(onRangeChange); } catch { /* disposed */ }
       // Include updates waiting for the next paint in the cached preview.
       const merged = new Map(barsRef.current.map((bar) => [bar.time, bar]));
       for (const [time, bar] of pending) merged.set(time, bar);
       if (merged.size) {
         historyCache.delete(cacheKey);
-        historyCache.set(cacheKey, { at: Date.now(), bars: [...merged.values()].sort((a, b) => a.time - b.time).slice(-1000) });
+        historyCache.set(cacheKey, { at: Date.now(), bars: [...merged.values()].sort((a, b) => a.time - b.time).slice(-HISTORY_CACHE_MAX_BARS) });
         if (historyCache.size > HISTORY_PREVIEW_LIMIT) historyCache.delete(historyCache.keys().next().value);
       }
       off();
     };
   }, [symbol, interval, reload]);
 
-  // Headlines about this coin, at their minute.
+  // Headlines about this stock, at their minute.
   useEffect(() => {
     const step = INTERVAL_SEC[interval] || 60;
     const accent = colorsRef.current.accent;
-    const markers = news
-      .filter((n) => n.symbols?.includes(symbol))
-      .map((n) => ({
+    const markers = [];
+    for (const n of news) {
+      if (!n.symbols?.includes(symbol)) continue;
+      markers.push({
         time: Math.floor(n.time / 1000 / step) * step,
         position: 'aboveBar',
         color: accent,
         shape: 'circle',
         size: 0.6,
-      }))
-      .sort((a, b) => a.time - b.time);
+      });
+    }
+    markers.sort((a, b) => a.time - b.time);
+    const sig = `${symbol}|${accent}|${markers.map((m) => m.time).join(',')}`;
+    if (sig === markersKeyRef.current) return;
+    markersKeyRef.current = sig;
     seriesRef.current.setMarkers(markers);
   }, [news, symbol, interval, theme]);
 
@@ -495,11 +566,11 @@ export function ChartPane({ index, visible = true }) {
           onClick={handleChartClick}
         />
         <ChartFunding symbol={symbol} />
-        {ready && <AlertLayer key={`alerts:${symbol}`} seriesRef={seriesRef} boxRef={boxRef} symbol={symbol} theme={theme} />}
+        {ready && <AlertLayer key={`alerts:${symbol}`} chartRef={chartRef} seriesRef={seriesRef} boxRef={boxRef} symbol={symbol} theme={theme} />}
         {ready && <PositionLayer key={`position:${symbol}`} chartRef={chartRef} seriesRef={seriesRef} boxRef={boxRef} symbol={symbol} theme={theme} />}
         {ready && <ChartLevels key={symbol} chartRef={chartRef} seriesRef={seriesRef} boxRef={boxRef} symbol={symbol} />}
         {ready && <ChartRuler chartRef={chartRef} seriesRef={seriesRef} boxRef={boxRef} symbol={symbol} interval={interval} />}
-        {ready && <ChartLimitOrders symbol={symbol} seriesRef={seriesRef} theme={theme} />}
+        {ready && <ChartLimitOrders key={`limits:${symbol}`} {...{ symbol, chartRef, seriesRef, boxRef, theme }} />}
         {loading && <div className="chart-loading">{barsRef.current.length ? 'Aktualizuji' : 'Načítám'} {baseOf(symbol)}…</div>}
         {loadError && <button className="chart-retry" onClick={() => setReload((n) => n + 1)}>Historie se nenačetla · Zkusit znovu</button>}
       </div>

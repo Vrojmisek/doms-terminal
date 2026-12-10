@@ -1,5 +1,5 @@
-import React, { memo } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import React, { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { motion, useReducedMotion } from 'motion/react';
 import { AArrowDown, AArrowUp, ArrowUpRight, Eraser, ExternalLink, Minus, Newspaper, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { useData, useUi } from '../store.js';
@@ -10,6 +10,53 @@ import { useShallow } from 'zustand/react/shallow';
 import { newsReaction } from '../news-reaction.js';
 
 const EASE_OUT = [0.16, 1, 0.3, 1];
+const ENTER_TRANSITION = { duration: 0.22, ease: EASE_OUT };
+const NEUTRAL_REACTION = Object.freeze({ direction: null, symbol: null, move: 0, intensity: 0 });
+const NewsVisContext = React.createContext(null);
+
+function useNewsVisibilityProvider(scrollRef) {
+  const listeners = useRef(new Map());
+  const observerRef = useRef(null);
+  const ensureObserver = useCallback(() => {
+    if (observerRef.current || typeof IntersectionObserver !== 'function') return observerRef.current;
+    const root = scrollRef.current;
+    if (!root) return null;
+    observerRef.current = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          const cb = listeners.current.get(e.target);
+          if (cb) cb(e.isIntersecting);
+        }
+      },
+      { root, rootMargin: '250px 0px' },
+    );
+    return observerRef.current;
+  }, [scrollRef]);
+
+  useEffect(() => {
+    const obs = ensureObserver();
+    if (obs) {
+      for (const el of listeners.current.keys()) obs.observe(el);
+    }
+    return () => {
+      observerRef.current?.disconnect();
+      observerRef.current = null;
+    };
+  }, [ensureObserver]);
+
+  return useMemo(() => ({
+    observe(el, cb) {
+      if (!el) return () => {};
+      listeners.current.set(el, cb);
+      const obs = ensureObserver();
+      obs?.observe(el);
+      return () => {
+        listeners.current.delete(el);
+        observerRef.current?.unobserve(el);
+      };
+    },
+  }), [ensureObserver]);
+}
 const PAGE = 60; // headlines rendered at once; older ones on demand
 // Blur is costly on phones; they get a plain fade + slide.
 const LIGHT_FX = typeof window !== 'undefined' && window.matchMedia('(max-width: 820px), (pointer: coarse)').matches;
@@ -17,35 +64,90 @@ const ENTER = LIGHT_FX
   ? { initial: { opacity: 0, y: -8 }, animate: { opacity: 1, y: 0 } }
   : { initial: { opacity: 0, y: -6, filter: 'blur(3px)' }, animate: { opacity: 1, y: 0, filter: 'blur(0px)' } };
 
-// Price ticks repaint only this frame. Its headline, buttons and media keep the
-// same children references instead of rebuilding the entire news item per tick.
-function NewsFrame({ item, fresh, reducedMotion, children }) {
-  const reaction = useData(useShallow(s => newsReaction(item, s.prices)));
-  const age = Date.now() - item.receivedAt;
-  const freshNow = fresh && age < 15_000;
-  return <motion.article
-    className={`news ${freshNow ? 'fresh' : ''} ${reaction.direction ? 'reacting' : ''} ${item.kind === 'watchlist' ? `watch watch-${item.dir}` : ''}`}
-    data-reaction={reaction.direction || undefined}
-    data-reaction-symbol={reaction.symbol || undefined}
-    aria-description={reaction.direction ? `Podbarvení podle ${baseOf(reaction.symbol)}: ${fmtPct(reaction.move)} od příchodu zprávy. U více akcií rozhoduje největší pohyb.` : undefined}
-    // 2 % steps: invisible to the eye, but the inherited variable (and the whole item's styles)
-    // then changes only on a visible step instead of on every price tick.
-    style={{ '--news-reaction-weight': `${reaction.intensity ? Math.max(2, Math.round(reaction.intensity * 50) * 2) : 0}%`, animationDuration: freshNow ? `${Math.max(0, 15_000-age)}ms` : undefined }}
-    initial={fresh && !reducedMotion ? ENTER.initial : false}
-    animate={reducedMotion ? { opacity: 1 } : ENTER.animate}
-    transition={{ duration: reducedMotion ? 0 : 0.22, ease: EASE_OUT }}
-  >{children}</motion.article>;
+// Terminal-made items (watchlist alerts, EQN monitors) carry a tag and a direction tint.
+const signalTag = (item) => item.tag || (item.kind === 'watchlist' ? 'WATCHLIST' : null);
+function signalClass(item) {
+  if (item.kind === 'watchlist') return `signal watch watch-${item.dir} signal-${item.dir}`;
+  if (item.kind !== 'eqn') return '';
+  const tone = item.tag === 'LISTING' ? 'listing' : item.dir === 'up' ? 'up' : item.dir === 'down' ? 'down' : 'neutral';
+  return `signal eqn signal-${tone}`;
+}
+
+// Price ticks repaint only this frame, and only while the headline is near the viewport.
+// Its headline, buttons and media keep the same children references instead of rebuilding per tick.
+function NewsFrame({ item, fresh, reducedMotion, visible, onVisibleChange, children }) {
+  const vis = useContext(NewsVisContext);
+  const elRef = useRef(null);
+  useEffect(() => {
+    if (!vis || !elRef.current) return undefined;
+    return vis.observe(elRef.current, onVisibleChange);
+  }, [vis, onVisibleChange]);
+
+  const liveReaction = useData(useShallow((s) => (visible ? newsReaction(item, s.prices) : null)));
+  const lastReaction = useRef(liveReaction || NEUTRAL_REACTION);
+  if (liveReaction) lastReaction.current = liveReaction;
+  const reaction = liveReaction || lastReaction.current;
+
+  // Capture freshness & animation duration once on mount so price ticks never mutate animationDuration.
+  const [mountFresh] = useState(() => {
+    const age = Date.now() - item.receivedAt;
+    return fresh && age < 15_000 ? { animate: true, duration: `${Math.max(0, 15_000 - age)}ms` } : { animate: false, duration: undefined };
+  });
+  const freshNow = mountFresh.animate && !reaction.direction;
+  const weight = reaction.intensity ? Math.max(2, Math.round(reaction.intensity * 50) * 2) : 0;
+  const className = `news ${freshNow ? 'fresh' : ''} ${reaction.direction ? 'reacting' : ''} ${signalClass(item)}`;
+  const style = {
+    '--news-reaction-weight': `${weight}%`,
+    ...(freshNow ? { '--news-wash-dur': mountFresh.duration } : {}),
+  };
+  const ariaDescription = reaction.direction
+    ? `Podbarvení podle ${baseOf(reaction.symbol)}: ${fmtPct(reaction.move)} od příchodu zprávy. U více akcií rozhoduje největší pohyb.`
+    : undefined;
+
+  if (mountFresh.animate && !reducedMotion) {
+    return (
+      <motion.article
+        ref={elRef}
+        className={className}
+        data-reaction={reaction.direction || undefined}
+        data-reaction-symbol={reaction.symbol || undefined}
+        aria-description={ariaDescription}
+        style={style}
+        initial={ENTER.initial}
+        animate={ENTER.animate}
+        transition={ENTER_TRANSITION}
+      >
+        {children}
+      </motion.article>
+    );
+  }
+  return (
+    <article
+      ref={elRef}
+      className={className}
+      data-reaction={reaction.direction || undefined}
+      data-reaction-symbol={reaction.symbol || undefined}
+      aria-description={ariaDescription}
+      style={style}
+    >
+      {children}
+    </article>
+  );
 }
 
 /** Signature: live move since the headline, with a fill that grows with the move. */
-function CoinRow({ symbol, priceAtNews, newsTime, newsId }) {
+const CoinRow = memo(function CoinRow({ symbol, priceAtNews, newsTime, newsId, visible }) {
   const previewTrigger = useNewsPreviewTrigger(symbol, newsTime, priceAtNews);
-  const live = useData((s) => s.prices[symbol]?.[0]);
+  const liveNow = useData((s) => (visible ? s.prices[symbol]?.[0] : undefined));
+  const lastLive = useRef(liveNow);
+  if (visible) lastLive.current = liveNow;
+  const live = visible ? liveNow : lastLive.current;
   const active = useUi((s) => s.charts[Math.min(s.active, 3)]?.symbol === symbol);
   const showOnActive = useUi((s) => s.showOnActive);
   const move = priceAtNews && live ? ((live - priceAtNews) / priceAtNews) * 100 : null;
   const dir = move > 0 ? 'up' : move < 0 ? 'down' : 'flat';
   const fill = move == null ? 0 : Math.min(Math.abs(move) / 10, 1);
+  const fillStep = Math.max(Math.round(fill * 50) / 50, 0.02);
   return (
     <div className={`coin ${active ? 'active' : ''}`}>
       <div className="coin-info">
@@ -57,7 +159,7 @@ function CoinRow({ symbol, priceAtNews, newsTime, newsId }) {
         <span className={`impact ${dir}`} title="Pohyb od příchodu zprávy">
           <span className="impact-value">{move == null ? '–' : fmtPct(move)}</span>
           <span className="impact-track">
-            <span className="impact-fill" style={{ transform: `scaleX(${Math.max(fill, 0.02)})` }} />
+            <span className="impact-fill" style={{ transform: `scaleX(${fillStep})` }} />
           </span>
         </span>
       </div>
@@ -67,12 +169,12 @@ function CoinRow({ symbol, priceAtNews, newsTime, newsId }) {
       </div>
     </div>
   );
-}
+});
 
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Colours the coins the server recognised (tickers, $TAGS, project names) inside news text. */
-function Mentions({ text, highlights }) {
+const Mentions = memo(function Mentions({ text, highlights }) {
   const showOnActive = useUi((s) => s.showOnActive);
   if (!highlights?.length) return text;
   const bySymbol = new Map(highlights);
@@ -94,24 +196,25 @@ function Mentions({ text, highlights }) {
   }
   if (last < text.length) parts.push(text.slice(last));
   return parts;
-}
+});
 
 const NewsItem = memo(function NewsItem({ item, reducedMotion }) {
   const showAvatars = useUi((s) => s.showAvatars);
   const showNewsBody = useUi((s) => s.showNewsBody);
   const fresh = Date.now() - item.receivedAt < 15_000;
   const delay = item.receivedAt - item.time;
-  const [expanded, setExpanded] = React.useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [visible, setVisible] = useState(true);
   // On phones long text is clamped to a few lines so Long/Short stay visible; tap to expand.
   const textLength = (item.title?.length || 0) + (showNewsBody ? (item.body?.length || 0) + (item.quote?.length || 0) : 0);
   const long = textLength > 160;
   return (
-    <NewsFrame item={item} fresh={fresh} reducedMotion={reducedMotion}>
+    <NewsFrame item={item} fresh={fresh} reducedMotion={reducedMotion} visible={visible} onVisibleChange={setVisible}>
       <header className="news-meta">
         {showAvatars && item.icon && <img className="news-avatar" src={item.icon} alt="" loading="lazy" />}
-        {item.kind === 'watchlist' && <span className="news-tag">WATCHLIST</span>}
+        {signalTag(item) && <span className="news-tag">{signalTag(item)}</span>}
         <span className={`news-source ${item.fictional ? 'test' : ''}`}>{item.source}</span>
-        <time className="news-time" dateTime={new Date(item.time).toISOString()} title={new Date(item.time).toLocaleString('cs-CZ')}>{item.fictional ? fmtTime(item.time) : new Date(item.time).toLocaleString('cs-CZ', { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</time>
+        <time className="news-time" dateTime={new Date(item.time).toISOString()} title={new Date(item.time).toLocaleString('cs-CZ')}>{item.fictional || item.kind === 'watchlist' ? fmtTime(item.time) : new Date(item.time).toLocaleString('cs-CZ', { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</time>
         {delay > 0 && delay < 600_000 && <span className="news-delay">+{(delay / 1000).toFixed(1)}s</span>}
         {item.link && (
           <a className="news-link" href={item.link} target="_blank" rel="noreferrer noopener" aria-label="Otevřít zdroj">
@@ -140,7 +243,7 @@ const NewsItem = memo(function NewsItem({ item, reducedMotion }) {
       {item.symbols?.length > 0 && (
         <div className="coins">
           {item.symbols.map((s) => (
-            <CoinRow key={s} symbol={s} priceAtNews={item.prices?.[s]} newsTime={item.time} newsId={item.id} />
+            <CoinRow key={s} symbol={s} priceAtNews={item.prices?.[s]} newsTime={item.time} newsId={item.id} visible={visible} />
           ))}
         </div>
       )}
@@ -150,6 +253,8 @@ const NewsItem = memo(function NewsItem({ item, reducedMotion }) {
 
 export function NewsFeed() {
   const reducedMotion = useReducedMotion();
+  const scrollRef = useRef(null);
+  const vis = useNewsVisibilityProvider(scrollRef);
   const allNews = useData((s) => s.news);
   const clearedAt = useUi((s) => s.clearedAt);
   const news = React.useMemo(() => (clearedAt ? allNews.filter((n) => n.receivedAt > clearedAt) : allNews), [allNews, clearedAt]);
@@ -198,7 +303,7 @@ export function NewsFeed() {
           </button>
         </div>
       </div>
-      <div className="feed-scroll">
+      <div className="feed-scroll" ref={scrollRef}>
         {news.length === 0 && (
           <div className="empty">
             {hidden > 0 ? (
@@ -213,11 +318,11 @@ export function NewsFeed() {
             )}
           </div>
         )}
-        <AnimatePresence initial={false}>
+        <NewsVisContext.Provider value={vis}>
           {news.slice(0, limit).map((item) => (
             <NewsItem key={item.id} item={item} reducedMotion={reducedMotion} />
           ))}
-        </AnimatePresence>
+        </NewsVisContext.Provider>
         {news.length > limit && (
           <button className="ghost-button feed-more" onClick={() => setLimit((l) => l + PAGE)}>
             Starší zprávy ({news.length - limit})

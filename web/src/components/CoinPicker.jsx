@@ -3,17 +3,25 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { motion, useReducedMotion } from 'motion/react';
 import { Search, Star } from 'lucide-react';
 import { useData, useUi } from '../store.js';
-import { addWatch } from '../server.js';
-import { fmtPct, fmtPrice } from '../format.js';
+import { addWatch, replaceWatch } from '../server.js';
+import { baseOf, fmtPct, fmtPrice } from '../format.js';
 import { isPickerMarket, searchPickerMarkets as search } from '../picker-markets.js';
 
 const MAX_ROWS = 60; // only what fits a few screens; typing narrows the rest instantly
 
-/** Stable hue per coin for the letter badge. */
+/** Stable hue per company for the letter badge (no third-party logos in the public demo). */
 function hueOf(text) {
   let h = 0;
   for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) % 360;
   return h;
+}
+
+function MarketLogo({ market }) {
+  return (
+    <span className="picker-badge picker-letter" aria-hidden="true" style={{ '--h': hueOf(market.base) }}>
+      {market.base.slice(0, 1)}
+    </span>
+  );
 }
 
 const Row = React.memo(function Row({ market, index, selected, favorite, price, change, onPick, onHover, onToggleFavorite, reducedMotion }) {
@@ -39,12 +47,10 @@ const Row = React.memo(function Row({ market, index, selected, favorite, price, 
       >
         <Star size={15} />
       </button>
-      <span className="picker-badge" style={{ '--h': hueOf(market.base) }}>
-        {market.base.replace(/^1(0+)/, '').slice(0, 1)}
-      </span>
+      <MarketLogo market={market} />
       <span className="picker-name">
         <b>{market.base}</b>
-        <small>{market.name} · akciový perp</small>
+        <small>{market.name} · {market.symbolType === 'index' ? 'indexový perp' : 'akciový perp'}</small>
       </span>
       <span className="picker-price">{fmtPrice(price)}</span>
       <span className={`picker-change ${dir}`}>{fmtPct(change)}</span>
@@ -55,6 +61,7 @@ const Row = React.memo(function Row({ market, index, selected, favorite, price, 
 export function CoinPicker() {
   const reducedMotion = useReducedMotion();
   const picker = useUi((s) => s.picker);
+  const watchReplace = useUi((s) => s.watchReplace);
   const seed = useUi((s) => s.pickerSeed);
   const closePicker = useUi((s) => s.closePicker);
   const setChart = useUi((s) => s.setChart);
@@ -62,6 +69,7 @@ export function CoinPicker() {
   const recent = useUi((s) => s.recent);
   const toggleFavorite = useUi((s) => s.toggleFavorite);
   const allMarkets = useData((s) => s.markets);
+  const marketsBySymbol = useData((s) => s.marketsBySymbol);
   const markets = useMemo(() => allMarkets.filter(isPickerMarket), [allMarkets]);
   const open = picker !== null;
 
@@ -72,8 +80,8 @@ export function CoinPicker() {
   const inputRef = useRef(null);
   const returnFocus = useRef(null);
 
-  // Prices are read once per opening: the list should not re-render on every tick.
-  const prices = useMemo(() => (open ? useData.getState().prices : {}), [open]);
+  // Prices are snapshotted once per opening: the list should not re-render on every tick.
+  const prices = useMemo(() => (open ? { ...useData.getState().prices } : {}), [open]);
 
   useLayoutEffect(() => {
     if (open) {
@@ -82,18 +90,16 @@ export function CoinPicker() {
     }
   }, [open, picker, seed]);
 
-  const rows = useMemo(() => {
-    const bySymbol = new Map(markets.map((m) => [m.symbol, m]));
+  const { rows, total } = useMemo(() => {
     if (deferred.trim()) {
-      return search(markets, deferred)
-        .slice(0, MAX_ROWS)
-        .map((m) => ({ m }));
+      const hits = search(markets, deferred);
+      return { rows: hits.slice(0, MAX_ROWS).map((m) => ({ m })), total: hits.length };
     }
     const out = [];
     const seen = new Set();
     const push = (symbol, section) => {
-      const m = bySymbol.get(symbol);
-      if (!m || seen.has(symbol)) return;
+      const m = marketsBySymbol?.[symbol];
+      if (!m || !isPickerMarket(m) || seen.has(symbol)) return;
       seen.add(symbol);
       out.push({ m, section: out.length && out[out.length - 1].group === section ? null : section, group: section });
     };
@@ -101,10 +107,10 @@ export function CoinPicker() {
     recent.forEach((s) => push(s, 'Naposledy'));
     for (const m of markets) {
       if (out.length >= MAX_ROWS) break;
-      push(m.symbol, 'Akcie');
+      push(m.symbol, 'Trhy');
     }
-    return out;
-  }, [markets, favorites, recent, deferred]);
+    return { rows: out, total: markets.length };
+  }, [markets, marketsBySymbol, favorites, recent, deferred]);
 
   useEffect(() => setSel(0), [deferred]);
 
@@ -113,8 +119,13 @@ export function CoinPicker() {
   }, [sel]);
 
   const pick = useCallback((symbol) => {
-    if (picker === 'watch') addWatch(symbol);
-    else setChart(picker, { symbol });
+    if (picker === 'watch') {
+      const replace = useUi.getState().watchReplace;
+      if (replace) replaceWatch(replace, symbol);
+      else addWatch(symbol);
+    } else if (picker === 'spaghetti') {
+      useUi.getState().addSpaghettiSymbol(symbol);
+    } else setChart(picker, { symbol });
     closePicker();
   }, [setChart, picker, closePicker]);
 
@@ -133,8 +144,6 @@ export function CoinPicker() {
       if (m) pick(m.symbol);
     }
   };
-
-  const total = deferred.trim() ? search(markets, deferred).length : markets.length;
 
   return (
     <Dialog.Root open={open} onOpenChange={(o) => !o && closePicker()}>
@@ -162,7 +171,7 @@ export function CoinPicker() {
               aria-label="Hledat akcii"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Hledat akcii – MSFT, Apple, NVIDIA…"
+              placeholder="Hledat akcii – MSFT, Apple, S&P 500…"
               spellCheck={false}
               autoComplete="off"
             />
@@ -206,7 +215,7 @@ export function CoinPicker() {
               <kbd>Ctrl</kbd>
               <kbd>K</kbd> otevřít kdykoli
             </span>
-            <span className="picker-target">{picker === 'watch' ? 'do watchlistu' : `graf ${picker != null ? picker + 1 : ''}`}</span>
+            <span className="picker-target">{picker === 'watch' ? (watchReplace ? `watchlist · místo ${baseOf(watchReplace)}` : 'do watchlistu') : picker === 'spaghetti' ? 'do srovnání síly' : `graf ${picker != null ? picker + 1 : ''}`}</span>
           </div>
         </Dialog.Content>
       </Dialog.Portal>

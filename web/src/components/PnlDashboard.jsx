@@ -60,6 +60,7 @@ const originGroup = (o) => {
   return fromFeed ? 'news' : o.status;
 };
 
+/** Origins are recorded by the local paper account when a position is opened. */
 function useOrigins() {
   const closed = useData(s => s.closedPnl);
   return useMemo(() => ({ data: { origins: Object.fromEntries(closed.map(trade => [trade.id, {

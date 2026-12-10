@@ -12,7 +12,7 @@ export function ChartFunding({ symbol }) {
     <Tooltip.Root>
       <Tooltip.Trigger asChild>
         <button type="button" className={`chart-funding ${Math.abs(rate) >= 0.0005 ? 'hot' : ''}`}>
-          <span className="funding-label">Funding</span><span className={tone}>{signedPercent(rate)}</span><span className="funding-interval">/ h</span>
+          <span className="funding-label">FR</span><span className={tone}>{signedPercent(rate)}</span><span className="funding-interval">/1h</span>
         </button>
       </Tooltip.Trigger>
       <Tooltip.Portal>

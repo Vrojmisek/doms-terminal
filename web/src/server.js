@@ -3,20 +3,27 @@ import { useData, useUi } from './store.js';
 import { PaperAccount, MAX_ORDER_USD } from './demo/paper.mjs';
 import { MARKETS, INTERVAL_SECONDS, SCENARIOS, scenario, parseNews } from './demo/market.mjs';
 import { WATCH_PRESETS, watchMove } from './demo/watchlist.mjs';
-import { beep, fmtPct } from './format.js';
+import { isWatchSound } from './demo/watch-sounds.mjs';
+import { beep, chime, fmtPct } from './format.js';
+
+// Public demo adapter. It exposes the live terminal's client API, but every mutation stays in
+// this tab's PaperAccount and the network is limited to same-origin GET requests for public data.
 
 const account = new PaperAccount();
 const listeners = new Set();
 const marketSymbols = new Set(MARKETS.map(m => m.symbol));
+export const WATCH_LIMIT = Math.min(10, MARKETS.length);
 let charts = [], previewSymbol = null, running = false, generation = 0, controller, priceTimer, candleTimer, newsTimer, freshnessTimer, scenarioTimer;
 let scenarioQueue = [];
 let lastScenarioIndex = 0;
+let moodSamples = [];
 function shuffled(indices) {
   for (let i=indices.length-1;i>0;i--) { const j=Math.floor(Math.random()*(i+1)); [indices[i],indices[j]]=[indices[j],indices[i]]; }
   return indices;
 }
 const emit = (m) => { for (const fn of listeners) fn(m); };
 const patchDemo = (patch) => useData.setState((s) => ({ demo: { ...s.demo, ...patch } }));
+const setTradeable = (canTrade) => useData.setState(s => (s.settings.canTrade === canTrade ? s : { settings: { ...s.settings, canTrade, hasKeys: canTrade } }));
 const sync = () => {
   const { leverage, ...snapshot } = account.snapshot();
   useData.setState((s) => ({ ...snapshot, settings: { ...s.settings, leverage } }));
@@ -27,6 +34,24 @@ function setPrices(prices) {
   for (const a of hits) toast.info(`Virtuální alert: ${a.symbol} na ${a.price}`);
   sync();
   useData.setState(s=>({news:s.news.map(n=>(n.symbols||[]).some(symbol=>n.prices?.[symbol]==null && prices[symbol])?{...n,prices:Object.fromEntries((n.symbols||[]).map(symbol=>[symbol,n.prices?.[symbol]??prices[symbol]?.[0]]))}:n)}));
+  sampleMood(prices);
+}
+/** Breadth of the demo equities over the last 15 minutes (the live terminal uses the top 50 Bybit perps). */
+function sampleMood(prices, now = Date.now()) {
+  if (moodSamples.length && now - moodSamples.at(-1).at < 30_000) return;
+  moodSamples = [...moodSamples.filter(s => now - s.at <= 15 * 60_000 + 30_000), { at: now, prices: Object.fromEntries(Object.entries(prices).map(([k, v]) => [k, v[0]])) }];
+  const first = moodSamples[0];
+  const minutes = Math.round((now - first.at) / 60_000);
+  if (minutes < 5) return;
+  const moves = MARKETS.filter(m => m.symbolType === 'equity').flatMap(({ symbol }) => {
+    const from = first.prices[symbol], to = prices[symbol]?.[0];
+    return from > 0 && to > 0 ? [(to / from - 1) * 100] : [];
+  }).sort((a, b) => a - b);
+  if (!moves.length) return;
+  const up = moves.filter(v => v > 0).length, down = moves.filter(v => v < 0).length, total = moves.length;
+  const mid = Math.floor(total / 2), median = total % 2 ? moves[mid] : (moves[mid - 1] + moves[mid]) / 2;
+  const mood = up / total >= 0.7 && median > 0.15 ? 'risk-on' : down / total >= 0.7 && median < -0.15 ? 'risk-off' : 'mixed';
+  useData.setState({ mood: { up, down, total, median, minutes, mood } });
 }
 async function get(path, signal) {
   const base = import.meta.env.BASE_URL.replace(/\/$/, '');
@@ -39,18 +64,25 @@ export async function checkSession() {
   useData.setState({ session });
   return session;
 }
+const intervalOf = (symbol) => {
+  const ui = useUi.getState();
+  const interval = ui.watchIntervals?.[symbol] || ui.watchInterval || '15';
+  return INTERVAL_SECONDS[interval] ? interval : '15';
+};
 export function connect() {
   if (running) return () => {};
   running = true;
   const gen = ++generation;
   controller = new AbortController();
   const signal = controller.signal;
+  moodSamples = [];
   patchDemo({ market:'loading', news:'loading', pricesAt:null });
-  useData.setState({ settings:{mode:'paper',leverage:1,maxOrderUsd:MAX_ORDER_USD,canTrade:false,sizes:[100,250,500,1000]}, markets:MARKETS, marketsBySymbol:Object.fromEntries(MARKETS.map(m=>[m.symbol,m])), connected:true });
+  useData.setState({ settings:{mode:'paper',leverage:1,maxOrderUsd:MAX_ORDER_USD,canTrade:false,hasKeys:false,sizes:[100,250,500,1000]}, markets:MARKETS, marketsBySymbol:Object.fromEntries(MARKETS.map(m=>[m.symbol,m])), connected:true });
+  applyWatchlist(useUi.getState().watchlist);
   const freshness = () => {
     const data=useData.getState();
     if (!data.demo.pricesAt || Date.now()-data.demo.pricesAt>15000) {
-      useData.setState(s=>({settings:{...s.settings,canTrade:false}}));
+      setTradeable(false);
       if (data.demo.pricesAt) patchDemo({market:'stale'});
     }
   };
@@ -61,15 +93,19 @@ export function connect() {
       if (data.mode!=='live-equity-perps' || !Number.isFinite(data.at) || Math.abs(Date.now()-data.at)>15000 || MARKETS.some(m=>!Number.isFinite(data.prices?.[m.symbol]?.[0]) || data.prices[m.symbol][0]<=0)) throw new Error('Invalid public quotes');
       setPrices(Object.fromEntries(MARKETS.map(m=>[m.symbol,data.prices[m.symbol]])));
       useData.setState({ funding: Object.fromEntries(MARKETS.flatMap(({ symbol }) => Number.isFinite(data.funding?.[symbol]) ? [[symbol, data.funding[symbol]]] : [])) });
+      if (data.volume && typeof data.volume === 'object') {
+        const markets = MARKETS.map(m => Number.isFinite(data.volume[m.symbol]) ? { ...m, turnover24h: data.volume[m.symbol] } : m);
+        useData.setState({ markets, marketsBySymbol: Object.fromEntries(markets.map(m => [m.symbol, m])) });
+      }
       patchDemo({market:'live',pricesAt:data.at});
-      useData.setState(s=>({settings:{...s.settings,canTrade:true}}));
+      setTradeable(true);
     } catch { if (!signal.aborted && gen===generation) { freshness(); if (!useData.getState().demo.pricesAt) patchDemo({market:'unavailable'}); } }
     finally { if (running && gen===generation) priceTimer=setTimeout(quotes,5000); }
   };
   let watchAt = 0;
   const candles = async () => {
-    const { watchlist, watchOpen, watchInterval } = useUi.getState();
-    const symbols = watchlist.symbols.filter(symbol => marketSymbols.has(symbol));
+    const { watchOpen } = useUi.getState();
+    const symbols = useData.getState().watchlist.symbols.filter(symbol => marketSymbols.has(symbol));
     const active = new Map();
     const add = (symbol, interval, monitor = false) => {
       const key = `${symbol}:${interval}`;
@@ -77,14 +113,15 @@ export function connect() {
     };
     charts.forEach(({ symbol, interval }) => add(symbol, interval));
     if (previewSymbol) add(previewSymbol, '1');
-    if (watchOpen) symbols.forEach(symbol => add(symbol, watchInterval));
+    if (watchOpen) symbols.forEach(symbol => add(symbol, intervalOf(symbol)));
     if (symbols.length && Date.now() >= watchAt) {
       symbols.forEach(symbol => add(symbol, '1', true));
       watchAt = Date.now() + 30_000;
     }
     await Promise.all([...active.values()].map(async c=>{
       try {
-        const data=await loadHistory(c.symbol,c.interval,signal);
+        // The unusual-move monitor needs about two hours of one-minute candles; charts only need the tail.
+        const data=await loadHistory(c.symbol,c.interval,signal,c.monitor ? {} : { recent: true });
         if (gen!==generation) return;
         emit({t:'historyStatus',symbol:c.symbol,interval:c.interval,ok:true});
         // Only actual provider OHLC updates: never construct candles from mark-price ticks.
@@ -115,14 +152,22 @@ export function connect() {
   news();
   return () => {running=false;generation++;controller.abort();clearTimeout(priceTimer);clearTimeout(candleTimer);clearTimeout(newsTimer);clearInterval(freshnessTimer);clearInterval(scenarioTimer);};
 }
+const optimisticKey = (msg) => msg.t === 'order' ? `${msg.symbol}:${msg.side}:${msg.usd}` : msg.t === 'close' ? `${msg.symbol}:close:${msg.pct}` : null;
 function mutate(action, message = 'Virtuální příkaz proveden.', needsQuote = true) {
   try {
     const s = useData.getState();
     if (needsQuote && (!s.settings.canTrade || !s.demo.pricesAt || Date.now() - s.demo.pricesAt > 15_000)) throw new Error('Živá data nejsou aktuální. Počkej na obnovení připojení.');
-    action(); sync();
+    const result = action(); sync();
     if (message) toast.success(message);
-    return { ok: true };
+    return { ok: true, result };
   } catch (e) { toast.error(e.message); return { ok: false, msg: e.message }; }
+}
+/** Same shape as the live terminal's confirmed order outcome, shown in the status bar. */
+function recordOrder(order, outcome) {
+  useData.setState({ latestOrder: outcome.ok
+    ? { ...order, phase: outcome.result === 'pending' ? 'working' : 'filled' }
+    : { ...order, phase: 'rejected', reason: outcome.msg } });
+  return outcome;
 }
 export function send(msg) {
   if (msg.t === 'charts') { charts = msg.charts.filter((c) => MARKETS.some((m) => m.symbol === c.symbol) && INTERVAL_SECONDS[c.interval]); return true; }
@@ -132,41 +177,74 @@ export function send(msg) {
   return false; // No generic pass-through, authentication, account or exchange messages.
 }
 export function subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }
-export async function loadHistory(symbol, interval, signal) {
+/** Public candles. `end` (unix s) pages back to older bars; `recent` returns only the newest few. */
+export async function loadHistory(symbol, interval, signal, { end, recent } = {}) {
   if (!MARKETS.some((m) => m.symbol === symbol) || !INTERVAL_SECONDS[interval]) throw new Error('Nepodporovaný pár nebo interval.');
-  const data = await (await get(`/api/kline?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}`,signal)).json();
+  const extra = Number.isSafeInteger(end) ? `&end=${end}` : recent ? '&recent=1' : '';
+  const data = await (await get(`/api/kline?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}${extra}`,signal)).json();
   if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
-  if (!Array.isArray(data) || !data.length) throw new Error('Veřejná historie není dostupná.');
+  if (!Array.isArray(data) || (!data.length && extra !== `&end=${end}`)) throw new Error('Veřejná historie není dostupná.');
   return data;
 }
-export function setWatchlist(symbols) {
-  const list = [...new Set(symbols.filter(symbol => marketSymbols.has(symbol)))].slice(0, MARKETS.length);
-  useUi.setState(s => ({ watchlist: { ...s.watchlist, symbols: list } }));
-  useData.setState(s => ({ watchHot: Object.fromEntries(Object.entries(s.watchHot).filter(([symbol]) => list.includes(symbol))) }));
+
+// Watchlist: persisted per browser in useUi, mirrored into useData with this tab's alerts like the live server state.
+function applyWatchlist({ symbols = [], sensitivity = 'normal' } = {}) {
+  const list = [...new Set(symbols.filter(symbol => marketSymbols.has(symbol)))].slice(0, WATCH_LIMIT);
+  const preset = Object.hasOwn(WATCH_PRESETS, sensitivity) ? sensitivity : 'normal';
+  useUi.setState({ watchlist: { symbols: list, sensitivity: preset } });
+  useData.setState(s => ({ watchlist: { symbols: list, sensitivity: preset,
+    hot: Object.fromEntries(Object.entries(s.watchlist.hot || {}).filter(([symbol]) => list.includes(symbol))) } }));
 }
-export function addWatch(symbol) {
-  setWatchlist([...useUi.getState().watchlist.symbols, symbol]);
+export function setWatchlist(symbols) {
+  applyWatchlist({ ...useData.getState().watchlist, symbols });
 }
 export function toggleWatch(symbol) {
-  const { symbols } = useUi.getState().watchlist;
-  if (symbols.includes(symbol)) setWatchlist(symbols.filter(item => item !== symbol));
-  else addWatch(symbol);
+  const { symbols } = useData.getState().watchlist;
+  if (symbols.includes(symbol)) setWatchlist(symbols.filter((s) => s !== symbol));
+  else if (symbols.length < WATCH_LIMIT) setWatchlist([...symbols, symbol]);
+  else return false;
+  return true;
 }
 export function setWatchSensitivity(sensitivity) {
-  if (Object.hasOwn(WATCH_PRESETS, sensitivity)) useUi.setState(s => ({ watchlist: { ...s.watchlist, sensitivity } }));
+  if (Object.hasOwn(WATCH_PRESETS, sensitivity)) applyWatchlist({ ...useData.getState().watchlist, sensitivity });
+}
+/** Swap a watched stock for another in the same slot; it keeps the old stock's timeframe. */
+export function replaceWatch(from, to) {
+  const { symbols } = useData.getState().watchlist;
+  if (from === to || !symbols.includes(from)) return addWatch(to);
+  const next = symbols.includes(to)
+    ? symbols.filter((s) => s !== to).map((s) => (s === from ? to : s)) // already watched: move it into the slot
+    : symbols.map((s) => (s === from ? to : s));
+  const ui = useUi.getState();
+  const tf = ui.watchIntervals?.[from];
+  if (tf && !ui.watchIntervals?.[to]) ui.setWatchInterval(to, tf);
+  setWatchlist(next);
+  return true;
+}
+export function addWatch(symbol) {
+  const { symbols } = useData.getState().watchlist;
+  if (symbols.includes(symbol)) return true;
+  return toggleWatch(symbol);
+}
+export function setNewsSound(enabled) {
+  useUi.getState().setSound(Boolean(enabled));
+}
+export function setWatchSound(watchSound) {
+  if (isWatchSound(watchSound)) useUi.getState().setPref({ watchSound });
 }
 function publishWatchMove(symbol, bars) {
-  const { watchlist, sound } = useUi.getState();
+  const { watchlist } = useData.getState();
   if (!watchlist.symbols.includes(symbol)) return;
-  const event = watchMove(bars, watchlist.sensitivity, useData.getState().watchHot[symbol], Date.now());
+  const event = watchMove(bars, watchlist.sensitivity, watchlist.hot?.[symbol], Date.now());
   if (!event) return;
   const headline = `${symbol} ${event.dir === 'up' ? 'roste' : 'klesá'} ${fmtPct(event.move * 100)} za 5 minut`;
   const item = {
     id: `wl:${crypto.randomUUID()}`, kind: 'watchlist', dir: event.dir, source: 'Hyperliquid · Watchlist',
     title: headline, symbols: [symbol], time: event.at, receivedAt: event.at, prices: { [symbol]: event.price },
   };
-  useData.setState(s => ({ watchHot: { ...s.watchHot, [symbol]: event }, news: [item, ...s.news].slice(0, 60) }));
-  if (sound) beep(event.dir === 'up' ? 1000 : 490);
+  useData.setState(s => ({ watchlist: { ...s.watchlist, hot: { ...s.watchlist.hot, [symbol]: event } }, news: [item, ...s.news].slice(0, 60) }));
+  const { sound, watchSound } = useUi.getState();
+  if (sound) chime(watchSound, event.dir);
 }
 export function addScenario() {
   if (!scenarioQueue.length) {
@@ -183,16 +261,25 @@ export function resetDemo() {
   account.reset();
   account.updatePrices(Object.fromEntries(Object.entries(prices).map(([k, v]) => [k, v[0]])));
   sync();
+  useData.setState({ latestOrder: null });
   toast.success('Nový virtuální účet: 10 000 USD.');
 }
-export const order = (symbol, side, usd = useUi.getState().size, newsId) => mutate(() => {
-  const item = newsId && useData.getState().news.find(n => n.id === newsId && n.symbols.includes(symbol));
-  const origin = item ? { kind: item.kind === 'watchlist' ? 'watchlist' : 'news', newsId, title: item.title, source: item.source, time: item.time } : null;
-  account.order(symbol, side, usd, origin);
-});
-export const placeChartLimit = (symbol, side, usd, price) => Promise.resolve(mutate(() => account.limit(symbol, side, usd, price), 'Virtuální limitní příkaz přijat.'));
-export const closePosition = (symbol, pct = 100) => mutate(() => account.close(symbol, pct));
-export const setTpSl = (symbol, patch) => mutate(() => account.tpsl(symbol, patch));
+export const order = (symbol, side, usd = useUi.getState().size, newsId = null) => {
+  const qtyUsd = Number(usd);
+  return recordOrder({ kind: 'open', symbol, side, orderQty: `$${qtyUsd}` }, mutate(() => {
+    const item = newsId && useData.getState().news.find(n => n.id === newsId && n.symbols.includes(symbol));
+    const origin = item ? { kind: item.kind === 'watchlist' ? 'watchlist' : 'news', newsId, title: item.title, source: item.source, time: item.time } : null;
+    account.order(symbol, side, qtyUsd, origin);
+  }));
+};
+export const placeChartLimit = (symbol, side, usd, price) =>
+  Promise.resolve(recordOrder({ kind: 'open', symbol, side, orderQty: `$${usd}`, limitPrice: price },
+    mutate(() => account.limit(symbol, side, usd, price), 'Virtuální limitní příkaz přijat.')));
+export const closePosition = (symbol, pct = 100) => {
+  const side = useData.getState().positions.find(p => p.symbol === symbol)?.side === 'Buy' ? 'Sell' : 'Buy';
+  return recordOrder({ kind: 'close', symbol, side, orderQty: `${pct} %` }, mutate(() => account.close(symbol, pct)));
+};
+export const setTpSl = (symbol, patch) => Promise.resolve(mutate(() => account.tpsl(symbol, patch)));
 export const setSplitSl = (symbol, plan) => Promise.resolve(mutate(() => account.split(symbol, plan)));
 export const setQuickSl = (symbol, triggerPrice, pct, position) => Promise.resolve(mutate(() => account.quickSl(symbol, triggerPrice, pct, position.side, position.sizeStr)));
 export const amendSplitSl = (symbol, orderId, triggerPrice) => Promise.resolve(mutate(() => account.amendSl(symbol, orderId, triggerPrice)));
@@ -205,6 +292,10 @@ export const cancelOrder = (o) => {
   if (o.stopType === 'PartialTakeProfit') return cancelSplitTp(o.symbol, o.orderId);
   return cancelSplitSl(o.symbol, o.orderId);
 };
+/** Drag a resting limit to a new price, or cancel it with `null` (double-click / Delete on its line). */
+export const changeChartLimit = (o, price) => Promise.resolve(price === null
+  ? mutate(() => account.cancelLimit(o.orderId), 'Virtuální limit zrušen.', false)
+  : mutate(() => account.amendLimit(o.orderId, price, o.price), 'Virtuální limit přesunut.'));
 export const addAlert = (symbol, price) => mutate(() => account.alert('add', { symbol, price }), 'Virtuální alert přidán.');
 export const moveAlert = (a, price) => mutate(() => account.alert('move', { symbol: a.symbol, alertId: a.id, price }), null);
 export const removeAlert = (a) => mutate(() => account.alert('remove', { symbol: a.symbol, alertId: a.id }), null);

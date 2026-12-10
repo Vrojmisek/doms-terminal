@@ -9,7 +9,7 @@ Browser order → local PaperAccount → positions and wallet in this tab's memo
 The browser reads real public Hyperliquid market data through three read-only routes:
 
 - GET `/api/tickers` → allowlisted equity-perpetual mark prices and published funding rates, marked `live-equity-perps`.
-- GET `/api/kline?symbol=…&interval=…` → up to 240 actual trade candles, with allowlisted stock contracts and intervals.
+- GET `/api/kline?symbol=…&interval=…` → up to 2,000 actual trade candles, with allowlisted stock/index contracts and intervals. Exactly one optional bounded parameter is accepted: `end=<unix seconds>` for one older page of up to 1,000 candles, or `recent=1` for the last 3 candles.
 - GET `/api/news` → one fixed Federal Reserve Board RSS feed.
 
 Every other API path, arbitrary URL parameter and non-GET method is rejected before any external request. The two market routes use POST only to the fixed https://api.hyperliquid.xyz/info URL, with server-constructed metaAndAssetCtxs or candleSnapshot bodies. The dex is fixed to xyz; no visitor-supplied request body, wallet/user field, signer, order type or action endpoint is accepted. A short in-memory cache shares public responses without renewing their original quote time. Incoming headers, cookies, body and environment variables are never forwarded. Redirects are rejected; response size and request time are bounded. RSS does not insert HTML and only allows HTTPS source links on the Board's domain.
@@ -22,7 +22,7 @@ Production response headers restrict scripts, fonts and network connections to t
 - No registration, wallet connection, deposits, withdrawals or credential input exists. UI preferences and annotations may be stored locally; clear site data to remove them.
 - The model checks public quote age before a trade and pauses after 15 seconds without fresh data. It does not substitute generated prices. Browser background throttling can delay stops and alerts.
 - Hosting and public data providers may log ordinary service requests. Trades are not uploaded.
-- Chart limits, partial take profits and stop losses run in the same local account. The watchlist reads existing public candles using the same endpoint. PnL export downloads a local JSON file of virtual trades and their news attribution without an upload.
+- Chart limits, partial take profits and stop losses run in the same local account. The watchlist, relative-strength view and market mood read existing public candles and quotes using the same endpoints; drag-to-move limits, discipline reminders and order feedback stay in the tab. PnL export downloads a local JSON file of virtual trades and their news attribution without an upload.
 - Allowlist scans and browser tests do not constitute a penetration test or external certification.
 - Do not add a generic proxy, real trading SDK, private backend URL or secrets without reviewing this boundary again.
 

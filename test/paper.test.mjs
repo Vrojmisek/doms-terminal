@@ -130,3 +130,19 @@ test('alerts fire once, and changing leverage validates available margin', () =>
   assert.equal(a.updatePrices({ AAPL: 106 }).length, 1);
   assert.equal(a.updatePrices({ AAPL: 107 }).length, 0);
 });
+
+test('dragging a pending limit moves it locally, rejects stale or invalid prices, and fills when moved across the quote', () => {
+  const account = new PaperAccount();
+  account.updatePrices({ MSFT: 100 });
+  account.limit('MSFT', 'Buy', 950, 95);
+  const id = account.snapshot().orders[0].orderId;
+  assert.equal(account.amendLimit(id, 97, 95), 'pending');
+  assert.equal(account.snapshot().orders[0].price, 97);
+  assert.throws(() => account.amendLimit(id, 96, 95), /změnil/);
+  assert.throws(() => account.amendLimit(id, -1, 97), /kladnou/);
+  assert.throws(() => account.amendLimit('missing', 96), /není aktivní/);
+  assert.equal(account.snapshot().orders[0].price, 97);
+  assert.equal(account.amendLimit(id, 101, 97), 'filled');
+  assert.equal(account.snapshot().orders.length, 0);
+  assert.equal(account.snapshot().positions[0].entry, 100, 'a crossed limit fills at the public quote, never a better invented price');
+});
