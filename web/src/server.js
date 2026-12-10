@@ -121,7 +121,7 @@ export function connect() {
     await Promise.all([...active.values()].map(async c=>{
       try {
         // The unusual-move monitor needs about two hours of one-minute candles; charts only need the tail.
-        const data=await loadHistory(c.symbol,c.interval,signal,c.monitor ? {} : { recent: true });
+        const data=await loadHistory(c.symbol,c.interval,signal,{ recent: c.monitor ? 'watch' : true });
         if (gen!==generation) return;
         emit({t:'historyStatus',symbol:c.symbol,interval:c.interval,ok:true});
         // Only actual provider OHLC updates: never construct candles from mark-price ticks.
@@ -180,7 +180,7 @@ export function subscribe(fn) { listeners.add(fn); return () => listeners.delete
 /** Public candles. `end` (unix s) pages back to older bars; `recent` returns only the newest few. */
 export async function loadHistory(symbol, interval, signal, { end, recent } = {}) {
   if (!MARKETS.some((m) => m.symbol === symbol) || !INTERVAL_SECONDS[interval]) throw new Error('Nepodporovaný pár nebo interval.');
-  const extra = Number.isSafeInteger(end) ? `&end=${end}` : recent ? '&recent=1' : '';
+  const extra = Number.isSafeInteger(end) ? `&end=${end}` : recent === 'watch' ? '&recent=watch' : recent ? '&recent=1' : '';
   const data = await (await get(`/api/kline?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}${extra}`,signal)).json();
   if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
   if (!Array.isArray(data) || (!data.length && extra !== `&end=${end}`)) throw new Error('Veřejná historie není dostupná.');

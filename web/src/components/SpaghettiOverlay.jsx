@@ -416,7 +416,10 @@ export function SpaghettiView({ standalone = false, onClose }) {
       fetchList.map(async (sym) => {
         const cached = readCachedBars(sym, interval);
         if (cached) return [sym, cached];
-        const bars = await loadHistory(sym, interval, controller.signal).catch(() => []);
+        // One quiet retry: the public candle source can briefly refuse a request.
+        const bars = await loadHistory(sym, interval, controller.signal)
+          .catch((e) => e?.name === 'AbortError' ? [] : new Promise((r) => setTimeout(r, 1500)).then(() => loadHistory(sym, interval, controller.signal)))
+          .catch(() => []);
         const clean = Array.isArray(bars) ? bars.map((b) => ({ time: b.time, close: b.close })) : [];
         if (clean.length) writeCachedBars(sym, interval, clean);
         return [sym, clean];

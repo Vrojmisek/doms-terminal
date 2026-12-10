@@ -4,19 +4,27 @@ export const SYMBOLS = MARKETS.map((m) => m.symbol);
 const INTERVALS = { 1:'1m', 5:'5m', 15:'15m', 60:'1h', 240:'4h', D:'1d' };
 // The live terminal loads 3,000 bars and pages back; Hyperliquid keeps the latest 5,000 candles.
 const INITIAL_BARS = 2000, OLDER_BARS = 1000;
+// Short windows: the chart poll tail, and the watchlist monitor (about two hours of 1-minute candles).
+const RECENT_BARS = { 1: 3, watch: 240 };
 const HEADERS = { 'X-Content-Type-Options':'nosniff', 'Referrer-Policy':'no-referrer',
   'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'", 'X-Frame-Options':'DENY' };
 const json = (body,status=200,ttl=0) => new Response(JSON.stringify(body),{status,headers:{...HEADERS,'Content-Type':'application/json; charset=utf-8','Cache-Control':ttl?`public, max-age=${ttl}`:'no-store'}});
 const positive = (v) => Number.isFinite(v) && v > 0;
 const cacheByFetch = new WeakMap();
-async function cached(upstream,key,seconds,load) {
+// staleSeconds: if a refresh fails, keep serving the last real response for that long instead of an error.
+// Quotes never use it, so a provider outage still pauses virtual trading.
+async function cached(upstream,key,seconds,load,staleSeconds=0) {
   let cache=cacheByFetch.get(upstream);
   if (!cache) { cache=new Map(); cacheByFetch.set(upstream,cache); }
   const entry=cache.get(key);
   if (entry?.pending) return entry.pending;
   if (entry?.until>Date.now()) return entry.value;
-  const pending=load().then(value=>{cache.set(key,{value,until:Date.now()+seconds*1000});return value;},error=>{cache.delete(key);throw error;});
-  cache.set(key,{pending});
+  const previous=entry?.value!==undefined && entry.until+staleSeconds*1000>Date.now() ? entry : null;
+  const pending=load().then(value=>{cache.set(key,{value,until:Date.now()+seconds*1000});return value;},error=>{
+    if (previous) { cache.set(key,previous); return previous.value; }
+    cache.delete(key);throw error;
+  });
+  cache.set(key,{pending,value:entry?.value,until:entry?.until});
   return pending;
 }
 async function boundedBody(response) {
@@ -68,18 +76,18 @@ export async function handlePublicApi(request,upstream=globalThis.fetch) {
       return json(data,200,5);
     }
     if (path==='/api/kline') {
-      // symbol + interval, plus either end=<unix s> (older page for scroll-back) or recent=1 (poller tail).
+      // symbol + interval, plus either end=<unix s> (older page for scroll-back) or recent=1|watch (short tail).
       const params=url.searchParams, keys=[...params.keys()];
       const symbol=params.get('symbol'), interval=params.get('interval');
       const end=params.has('end') ? Number(params.get('end')) : null;
-      const recent=params.get('recent')==='1';
+      const recent=params.has('recent') && Object.hasOwn(RECENT_BARS,params.get('recent')) ? params.get('recent') : null;
       const extra=keys.filter(k=>k!=='symbol' && k!=='interval');
       const valid=SYMBOLS.includes(symbol) && Object.hasOwn(INTERVALS,interval) && new Set(keys).size===keys.length &&
         (extra.length===0 || (extra.length===1 && ((extra[0]==='end' && Number.isSafeInteger(end) && end>1_500_000_000 && end<4_000_000_000) || (extra[0]==='recent' && recent))));
       if (!valid) return json({error:'Unknown demo resource'},404);
       const step=INTERVAL_SECONDS[interval]*1000;
-      const count=end!=null ? OLDER_BARS : recent ? 3 : INITIAL_BARS;
-      const key=end!=null ? `${symbol}:${interval}:end:${Math.floor(end*1000/step)}` : `${symbol}:${interval}:${recent?'tail':'full'}`;
+      const count=end!=null ? OLDER_BARS : recent ? RECENT_BARS[recent] : INITIAL_BARS;
+      const key=end!=null ? `${symbol}:${interval}:end:${Math.floor(end*1000/step)}` : `${symbol}:${interval}:${recent?`tail-${recent}`:'full'}`;
       const ttl=end!=null ? 600 : 10;
       const data=await cached(upstream,key,ttl,async()=>{
         const top=end!=null ? Math.floor(end*1000/step)*step-step : Math.floor(Date.now()/step)*step;
@@ -90,7 +98,7 @@ export async function handlePublicApi(request,upstream=globalThis.fetch) {
         if (bars.some(b=>!Number.isSafeInteger(b.time) || b.time<=0 || ![b.open,b.high,b.low,b.close].every(positive) || !Number.isFinite(b.volume) || b.volume<0 || b.high<Math.max(b.open,b.close,b.low) || b.low>Math.min(b.open,b.close,b.high))) throw new Error('Invalid OHLC');
         const sorted=[...new Map(bars.sort((a,b)=>a.time-b.time).map(b=>[b.time,b])).values()];
         return (end!=null ? sorted.filter(b=>b.time<end) : sorted).slice(-count);
-      });
+      },end!=null ? 0 : 300);
       return json(data,200,ttl);
     }
     if (path==='/api/news' && !url.search) {

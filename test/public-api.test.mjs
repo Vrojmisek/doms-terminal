@@ -70,11 +70,42 @@ test('older candle pages and the short poll tail use only bounded, validated par
   const tail = await handlePublicApi(new Request('https://demo.test/api/kline?symbol=AAPL&interval=1&recent=1'), upstream);
   assert.equal(tail.status, 200);
   assert.ok(bodies[1].req.endTime - bodies[1].req.startTime <= 3*60_000);
-  for (const q of ['end=abc','end=1','end=1796580900&recent=1','recent=0','recent=1&recent=1','end=1796580900&end=1796580000','limit=5000']) {
+  const watch = await handlePublicApi(new Request('https://demo.test/api/kline?symbol=AAPL&interval=1&recent=watch'), upstream);
+  assert.equal(watch.status, 200);
+  assert.ok(bodies[2].req.endTime - bodies[2].req.startTime <= 240*60_000, 'watchlist monitor reads about two hours, not the full history');
+  for (const q of ['end=abc','end=1','end=1796580900&recent=1','recent=0','recent=2','recent=watch&recent=1','recent=1&recent=1','end=1796580900&end=1796580000','limit=5000']) {
     const r = await handlePublicApi(new Request(`https://demo.test/api/kline?symbol=AAPL&interval=15&${q}`), upstream);
     assert.equal(r.status, 404, q);
   }
-  assert.equal(bodies.length, 2);
+  assert.equal(bodies.length, 3);
+});
+
+test('a failed candle refresh keeps the last real history briefly, while quotes still fail closed', async () => {
+  let fail = false, calls = 0;
+  const upstream = async (_url, options) => {
+    calls++;
+    if (fail) return new Response('rate limited', { status: 429 });
+    const body = JSON.parse(options.body);
+    if (body.type === 'metaAndAssetCtxs') return Response.json([{universe:[{name:'xyz:AAPL'}]},[{markPx:'1',prevDayPx:'1'}]]);
+    return Response.json([{t:1796580000000,o:'450',h:'455',l:'448',c:'452',v:'120'}]);
+  };
+  const realNow = Date.now;
+  try {
+    let now = realNow();
+    Date.now = () => now;
+    const first = await handlePublicApi(new Request('https://demo.test/api/kline?symbol=NVDA&interval=15'), upstream);
+    assert.equal(first.status, 200);
+    fail = true; now += 20_000;
+    const stale = await handlePublicApi(new Request('https://demo.test/api/kline?symbol=NVDA&interval=15'), upstream);
+    assert.equal(stale.status, 200);
+    assert.deepEqual((await stale.json()).map(b => b.close), [452]);
+    assert.equal(calls, 2, 'the provider was asked again; only its failure fell back to the earlier real response');
+    now += 400_000;
+    const expired = await handlePublicApi(new Request('https://demo.test/api/kline?symbol=NVDA&interval=15'), upstream);
+    assert.equal(expired.status, 503, 'old history is not served indefinitely');
+    const quotes = await handlePublicApi(new Request('https://demo.test/api/tickers'), upstream);
+    assert.equal(quotes.status, 503);
+  } finally { Date.now = realNow; }
 });
 
 test('RSS request uses a fixed URL and strips incoming credentials', async () => {

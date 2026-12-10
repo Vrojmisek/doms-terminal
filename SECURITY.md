@@ -9,7 +9,7 @@ Browser order → local PaperAccount → positions and wallet in this tab's memo
 The browser reads real public Hyperliquid market data through three read-only routes:
 
 - GET `/api/tickers` → allowlisted equity-perpetual mark prices and published funding rates, marked `live-equity-perps`.
-- GET `/api/kline?symbol=…&interval=…` → up to 2,000 actual trade candles, with allowlisted stock/index contracts and intervals. Exactly one optional bounded parameter is accepted: `end=<unix seconds>` for one older page of up to 1,000 candles, or `recent=1` for the last 3 candles.
+- GET `/api/kline?symbol=…&interval=…` → up to 2,000 actual trade candles, with allowlisted stock/index contracts and intervals. Exactly one optional bounded parameter is accepted: `end=<unix seconds>` for one older page of up to 1,000 candles, or `recent=1` / `recent=watch` for the last 3 / 240 candles. If a candle refresh fails, the Worker may serve its last real response for up to 5 minutes; quotes are never served stale.
 - GET `/api/news` → one fixed Federal Reserve Board RSS feed.
 
 Every other API path, arbitrary URL parameter and non-GET method is rejected before any external request. The two market routes use POST only to the fixed https://api.hyperliquid.xyz/info URL, with server-constructed metaAndAssetCtxs or candleSnapshot bodies. The dex is fixed to xyz; no visitor-supplied request body, wallet/user field, signer, order type or action endpoint is accepted. A short in-memory cache shares public responses without renewing their original quote time. Incoming headers, cookies, body and environment variables are never forwarded. Redirects are rejected; response size and request time are bounded. RSS does not insert HTML and only allows HTTPS source links on the Board's domain.
