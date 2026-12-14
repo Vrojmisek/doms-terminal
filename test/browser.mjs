@@ -139,8 +139,11 @@ try {
   await watch.getByRole('button', { name: 'Zavřít watchlist' }).click();
   await expect(chart).toBeVisible();
   await chart.press('m');
-  await expect(page.getByRole('textbox', { name: 'Hledat akcii' })).toHaveValue('m');
-  await page.keyboard.press('Escape');
+  const search = page.getByRole('textbox', { name: 'Hledat akcii' });
+  await expect(search).toHaveValue('m');
+  await expect(search).toBeFocused();
+  await search.press('Escape');
+  await expect(page.locator('.picker-content')).toBeHidden();
   checks.push('Watchlist cells keep their own interval, and chart typing seeds equity search');
   await page.locator('.topbar').getByRole('button', { name: 'Síla', exact: true }).click();
   const strength = page.getByRole('dialog', { name: 'Relativní síla', exact: true });
