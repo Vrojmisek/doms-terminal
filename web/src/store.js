@@ -16,6 +16,8 @@ export const useData = create(() => ({
   orders: [],
   closedPnl: [],
   wallet: null,
+  reviews: {},
+  chartOrders: {},
   latestOrder: null, // last virtual order outcome for the status bar
   prices: {},
   funding: {},
@@ -69,6 +71,9 @@ export const useUi = create(
       sound: false,
       clearedAt: 0, // news received at or before this (server time) are hidden – "clean desk"
       orderType: 'Market', // Paper demo fills immediately at the displayed price.
+      breakEvenFee: 0,
+      chartEffects: true,
+      givebackWarn: 0,
       slippage: 0.5, // % above (Long) / below (Short) the last price for Limit orders
       layout: '1',
       charts: DEFAULT_CHARTS,
@@ -187,6 +192,9 @@ export const useUi = create(
         accountTab,
         orderType,
         slippage,
+        breakEvenFee,
+        chartEffects,
+        givebackWarn,
         clearedAt,
         volume,
         volSource,
@@ -222,6 +230,9 @@ export const useUi = create(
         volSource,
         orderType,
         slippage,
+        breakEvenFee,
+        chartEffects,
+        givebackWarn,
         clearedAt,
         newsScale,
         tradeScale,

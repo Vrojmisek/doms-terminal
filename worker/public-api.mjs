@@ -5,7 +5,7 @@ const INTERVALS = { 1:'1m', 5:'5m', 15:'15m', 60:'1h', 240:'4h', D:'1d' };
 // The live terminal loads 3,000 bars and pages back; Hyperliquid keeps the latest 5,000 candles.
 const INITIAL_BARS = 2000, OLDER_BARS = 1000;
 // Short windows: the chart poll tail, and the watchlist monitor (about two hours of 1-minute candles).
-const RECENT_BARS = { 1: 3, watch: 240 };
+const RECENT_BARS = { 1: 3, watch: 240, first: 1000 };
 const HEADERS = { 'X-Content-Type-Options':'nosniff', 'Referrer-Policy':'no-referrer',
   'Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'", 'X-Frame-Options':'DENY' };
 const json = (body,status=200,ttl=0) => new Response(JSON.stringify(body),{status,headers:{...HEADERS,'Content-Type':'application/json; charset=utf-8','Cache-Control':ttl?`public, max-age=${ttl}`:'no-store'}});
@@ -76,7 +76,7 @@ export async function handlePublicApi(request,upstream=globalThis.fetch) {
       return json(data,200,5);
     }
     if (path==='/api/kline') {
-      // symbol + interval, plus either end=<unix s> (older page for scroll-back) or recent=1|watch (short tail).
+      // symbol + interval, plus either end=<unix s> (older page for scroll-back) or recent=1|watch|first (fixed window).
       const params=url.searchParams, keys=[...params.keys()];
       const symbol=params.get('symbol'), interval=params.get('interval');
       const end=params.has('end') ? Number(params.get('end')) : null;

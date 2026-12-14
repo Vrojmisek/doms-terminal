@@ -1,3 +1,4 @@
+import { TradeJournal } from './TradeJournal.jsx';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { ArrowDownRight, ArrowUpRight, BarChart3, Maximize2, X } from 'lucide-react';
@@ -610,6 +611,7 @@ function Segmented({ options, value, onChange, label }) {
 // ---------------------------------------------------------------- dashboard window
 
 function Dashboard() {
+  const [journal,setJournal] = useState(false);
   const [period, setPeriod] = useState('30');
   const [side, setSide] = useState('all');
   const [day, setDay] = useState(null);
@@ -633,15 +635,17 @@ function Dashboard() {
     <div className="pd">
       <header className="pd-head">
         <Dialog.Title className="pd-title">
-          <BarChart3 size={17} /> Přehled PnL
+          <BarChart3 size={17} /> {journal?'Obchodní deník':'Přehled PnL'}
         </Dialog.Title>
-        <Segmented options={PERIODS} value={period} onChange={setPeriod} label="Období" />
+        <button className="journal-switch" onClick={()=>setJournal(v=>!v)}>{journal?'← Přehled PnL':'Obchodní deník'}</button>
+        {journal && <span className="journal-note">Každý řádek představuje jeden výstup včetně částečného uzavření.</span>}
+        {!journal && <><Segmented options={PERIODS} value={period} onChange={setPeriod} label="Období" />
         <Segmented options={SIDES} value={side} onChange={setSide} label="Směr" />
         {origins && <Segmented options={ORIGINS} value={origin} onChange={setOrigin} label="Původ obchodu" />}
-        <span className="pd-note">Uzavřené virtuální obchody · PnL po poplatcích</span>
+        <span className="pd-note">Uzavřené virtuální obchody · PnL po poplatcích</span></>}
       </header>
 
-      <div className="pd-scroll">
+      {journal ? <div className="pd-scroll journal-scroll"><TradeJournal /></div> : <div className="pd-scroll">
         <PnlExport />
         <section className="pd-hero">
           <div className="pd-hero-main">
@@ -736,7 +740,7 @@ function Dashboard() {
             </section>
           </>
         )}
-      </div>
+      </div>}
     </div>
   );
 }

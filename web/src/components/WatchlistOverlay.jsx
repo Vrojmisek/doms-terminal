@@ -42,6 +42,8 @@ const EDGE_PX = 28; // right-edge strip that reveals the price axis
 
 const MiniChart = React.memo(function MiniChart({ symbol, interval, theme }) {
   const boxRef = useRef(null);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
   const wrapRectRef = useRef(null);
   const seriesRef = useRef(null);
   const chartRef = useRef(null);
@@ -99,6 +101,7 @@ const MiniChart = React.memo(function MiniChart({ symbol, interval, theme }) {
     const controller = new AbortController();
     let cancelled = false;
     let loaded = false;
+    setFailed(false);
     let backfilling = false;
     let hasMore = true;
     let barsList = [];
@@ -139,7 +142,7 @@ const MiniChart = React.memo(function MiniChart({ symbol, interval, theme }) {
             });
           }
         })
-        .catch(() => {})
+        .catch(() => { if (!cancelled) { hasMore = false; setFailed(true); } })
         .finally(() => { backfilling = false; });
     };
     const onRange = (range) => {
@@ -150,7 +153,7 @@ const MiniChart = React.memo(function MiniChart({ symbol, interval, theme }) {
     seriesRef.current?.setData([]);
     // A dragged price axis turns auto-scale off; a new timeframe starts fitted again.
     chartRef.current?.priceScale('right').applyOptions({ autoScale: true });
-    loadHistory(symbol, interval, controller.signal)
+    loadHistory(symbol, interval, controller.signal, { recent: 'first' })
       .then((bars) => {
         if (cancelled || !Array.isArray(bars)) return;
         const merged = new Map(bars.map((b) => [b.time, b]));
@@ -161,8 +164,9 @@ const MiniChart = React.memo(function MiniChart({ symbol, interval, theme }) {
         // Full history stays loaded for scrolling back; the view starts on the latest bars.
         chartRef.current?.timeScale().setVisibleLogicalRange({ from: Math.max(0, barsList.length - VISIBLE_BARS), to: barsList.length + 2 });
         loaded = true;
+        if (hasMore) loadOlder();
       })
-      .catch(() => {});
+      .catch(() => { if (!cancelled) setFailed(true); });
     const off = subscribe((m) => {
       if (m.t !== 'kline' || m.symbol !== symbol || m.interval !== interval) return;
       if (!loaded) { early.set(m.bar.time, m.bar); return; }
@@ -176,7 +180,7 @@ const MiniChart = React.memo(function MiniChart({ symbol, interval, theme }) {
       if (frame != null) cancelAnimationFrame(frame);
       try { ts?.unsubscribeVisibleLogicalRangeChange(onRange); } catch { /* disposed */ }
     };
-  }, [symbol, interval]);
+  }, [symbol, interval, retry]);
 
   const axisWidth = () => axisShown.current ? chartRef.current?.priceScale('right').width() || 0 : 0;
   const showAxis = (on) => {
@@ -229,6 +233,7 @@ const MiniChart = React.memo(function MiniChart({ symbol, interval, theme }) {
     onPointerEnter={onEdgeEnter} onPointerMove={onEdge}
     onPointerDownCapture={startAxisDrag}
     onPointerLeave={() => { wrapRectRef.current = null; if (!axisDrag.current) showAxis(false); }}>
+    {failed && <button className="chart-retry" onClick={() => setRetry(n => n + 1)}>Načíst historii znovu</button>}
     <div className="wl-edge" aria-hidden="true" />
     <div className="chart-canvas wl-chart" ref={boxRef} tabIndex={0} role="region" aria-label={`Watchlist graf ${symbol}`}
       aria-description="Psaním vyhledáš akcii, která tuhle nahradí."

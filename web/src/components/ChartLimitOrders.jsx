@@ -3,6 +3,7 @@ import { LineStyle } from 'lightweight-charts';
 import { isActivePlainLimit } from '../demo/limit-orders.mjs';
 import { useData } from '../store.js';
 import { changeChartLimit } from '../server.js';
+import { fmtPct, fmtUsd } from '../format.js';
 import { fmtTickPrice } from '../splitSl.js';
 import { placePositionLabel } from '../position-labels.js';
 import { TradeLineGrip } from './TradeLineGrip.jsx';
@@ -10,13 +11,15 @@ import { TradeLineGrip } from './TradeLineGrip.jsx';
 export function ChartLimitOrders({ symbol, chartRef, seriesRef, boxRef, theme }) {
   const orders = useData((s) => s.orders);
   const connected = useData((s) => s.connected);
-  const hasKeys = useData((s) => s.settings.hasKeys);
+  const canTrade = useData((s) => s.settings.canTrade);
   const pending = useData((s) => s.pending);
   const tickSize = useData((s) => s.marketsBySymbol?.[symbol]?.tickSize);
   const active = useMemo(() => connected ? orders.filter((o) => o.symbol === symbol && isActivePlainLimit(o)) : [],
     [connected, orders, symbol]);
   const hasOrders = active.length > 0;
   const [preview, setPreview] = useState(null);
+  const live = useData(s => preview ? s.prices[symbol]?.[0] : null);
+  const position = useData(s => preview ? s.positions.find(p => p.symbol === symbol) : null);
   const prices = useRef(new Map());
   const lines = useRef(new Map());
   const pills = useRef(new Map());
@@ -100,6 +103,15 @@ export function ChartLimitOrders({ symbol, chartRef, seriesRef, boxRef, theme })
   if (!hasOrders) return null;
   return (
     <div className="pos-layer pending-limit-layer" ref={layer}>
+      {preview && live > 0 && (() => {
+        const o = active.find(o => o.orderId === preview.id);
+        if (!o) return null;
+        const qty = Number(o.leavesQty);
+        const estimate = o.reduceOnly && position
+          ? 'odhad PnL ' + fmtUsd((preview.price - position.entry) * qty * (position.side === 'Buy' ? 1 : -1))
+          : 'hodnota ' + fmtUsd(preview.price * qty);
+        return <div className="drag-impact">{fmtTickPrice(preview.price, tickSize)} · {fmtPct((preview.price / live - 1) * 100)} od ceny · {estimate}</div>;
+      })()}
       {active.map((order) => {
         const id = order.orderId;
         const busy = Boolean(pending[`order:${id}`]);
@@ -111,7 +123,7 @@ export function ChartLimitOrders({ symbol, chartRef, seriesRef, boxRef, theme })
           <div
             key={id}
             ref={(el) => { if (el) pills.current.set(id, el); else pills.current.delete(id); }}
-            className={`pos-pill level pending-limit-pill ${long ? 'tp' : 'sl'} ${busy ? 'busy' : ''}`}
+            className={`pos-pill level pending-limit-pill ${preview?.id === order.orderId ? 'dragging' : ''} ${long ? 'tp' : 'sl'} ${busy ? 'busy' : ''}`}
             data-order-id={id}
             onContextMenu={(event) => {
               event.preventDefault();
@@ -123,7 +135,7 @@ export function ChartLimitOrders({ symbol, chartRef, seriesRef, boxRef, theme })
           >
             <TradeLineGrip
               {...{ chartRef, seriesRef, boxRef, tickSize }} price={order.price} label={`${name} ${value}`}
-              disabled={!hasKeys || !tickSize || busy} onPreview={showPreview}
+              disabled={!canTrade || !tickSize || busy} onPreview={showPreview}
               onMove={async (price) => {
                 showPreview(price);
                 try { await changeChartLimit(order, price); }

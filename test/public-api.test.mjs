@@ -77,7 +77,10 @@ test('older candle pages and the short poll tail use only bounded, validated par
     const r = await handlePublicApi(new Request(`https://demo.test/api/kline?symbol=AAPL&interval=15&${q}`), upstream);
     assert.equal(r.status, 404, q);
   }
-  assert.equal(bodies.length, 3);
+  const first = await handlePublicApi(new Request('https://demo.test/api/kline?symbol=AAPL&interval=1&recent=first'), upstream);
+  assert.equal(first.status, 200);
+  assert.equal(bodies.length, 4);
+  assert.ok(bodies[3].req.endTime - bodies[3].req.startTime <= 1000*60_000);
 });
 
 test('a failed candle refresh keeps the last real history briefly, while quotes still fail closed', async () => {

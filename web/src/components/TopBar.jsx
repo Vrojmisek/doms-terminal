@@ -180,13 +180,15 @@ function TodayStatsPill() {
   const hasKeys = useData((s) => s.connected); // the virtual account exists while the demo runs
   const closedPnl = useData((s) => s.closedPnl);
   const showTodayPill = useUi((s) => s.showTodayPill);
+  const givebackWarn = useUi(s => s.givebackWarn);
   const dailyLossLimit = useUi((s) => s.dailyLossLimit);
   const lossStreakWarn = useUi((s) => s.lossStreakWarn);
   const cooldownMin = useUi((s) => s.cooldownMin);
   const setPref = useUi((s) => s.setPref);
 
-  const stats = React.useMemo(() => computeTodayStats(closedPnl), [closedPnl]);
-  const disc = evaluateDiscipline(stats, { dailyLossLimit, lossStreakWarn, cooldownMin });
+  const day = useUi(s => s.todayClock);
+  const stats = React.useMemo(() => computeTodayStats(closedPnl), [closedPnl, day]);
+  const disc = evaluateDiscipline(stats, { givebackWarn, dailyLossLimit, lossStreakWarn, cooldownMin });
 
   if (!hasKeys) return null;
   if (!showTodayPill) {
@@ -228,6 +230,7 @@ function TodayStatsPill() {
           <Tooltip.Content className="tooltip mood-tooltip" side="bottom" align="start" sideOffset={6}>
             <b>Dnešní uzavřené obchody</b> · kliknutím otevřeš přehled PnL<br />
             Čisté PnL: <b>{pnlText}</b> · Obchodů: <b>{stats.trades}</b> (výhry {stats.wins}, ztráty {stats.losses}, WR {wr})<br />
+            {stats.peak > 0 && <>Denní maximum <b>{fmtSignedUsd(stats.peak,fmtUsd)}</b> · pokles <b>{fmtUsd(stats.giveback)}</b>{givebackWarn>0 && ' z '+fmtUsd(givebackWarn)}<br /></>}
             {stats.lossStreak > 0 && <>Aktuální série ztrát: <b>{stats.lossStreak}×</b><br /></>}
             {disc.alert
               ? <span className="down"><b>Hlídač disciplíny:</b> {disc.reason}.</span>

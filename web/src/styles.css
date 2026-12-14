@@ -2908,9 +2908,9 @@ select.input {
   z-index: 1;
 }
 
-/* The entry label is information only: dragging and right-clicking go through it to the chart. */
 .pos-layer .pos-pill.entry {
-  pointer-events: none;
+  pointer-events: auto;
+  cursor: pointer;
 }
 
 .pos-pill,
@@ -5714,3 +5714,140 @@ button.pd-sum:hover {
 .spag-open-btn:hover {
   background: color-mix(in srgb, var(--accent) 22%, transparent);
 }
+
+/* Position tools keep the two primary rows stationary, even in a 2×2 workspace. */
+.trade-menu { width: min(327px, calc(100% - 12px)); min-width: 0; padding: 4px; background: var(--raised); }
+.trade-menu:not(.more) { overflow: visible; }
+.trade-menu .cm-trade-head { padding: 0 2px; margin: 0; display: flex; gap: 5px; height: 23px; font-size: 12px; }
+.cm-trade-head span { flex: 1; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; color: var(--text); }
+.cm-be, .cm-more { font: 600 12px var(--sans,inherit); background: var(--surface); padding: 2px 6px; border-radius: 4px; height: 23px; color: var(--accent); }
+.cm-be:disabled { color: var(--muted); cursor: default; }
+.cm-be:not(:disabled):hover, .cm-more:hover, .limit-presets button:hover { background: var(--hover); }
+.trade-menu .cm-row { height: 35px; display: grid; grid-template-columns: minmax(0,1fr) repeat(4, minmax(0,14%)); margin: 3px 0 0; padding: 2px 4px 2px 6px; gap: 3px; border-left-width: 1px; }
+.trade-menu .cm-row > span { padding: 0; font-size: 12px; line-height: 14px; }
+.cm-close-row small { display: block; font-size: 11px; color: var(--muted); }
+.trade-menu .cm-pct { height: 28px; padding: 0; min-width: 0; font-size: 12px; }
+.trade-menu .cm-protect { height: 35px; margin: 3px 0 0; }
+.trade-menu .cm-remainder { color: var(--accent); }
+.trade-menu.more .cm-trade-head { position: sticky; top: -4px; background: var(--raised); z-index: 1; }
+.pos-coverage { color: var(--muted); font-size: 11px; border-left: 1px solid var(--line-strong); padding-left: 5px; }
+.pos-coverage.uncovered { color: var(--accent); }
+.pos-pill.entry:hover { background: var(--raised); border-color: var(--accent); }
+.limit-presets { display: flex; gap: 4px; margin-top: 6px; }
+.limit-presets button { flex: 1; padding: 5px; background: var(--surface); border: 1px solid var(--line); border-radius: 5px; font: 12px var(--mono); }
+.limit-presets button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+.limit-presets button:disabled { opacity: .5; }
+.chart-outcome, .drag-impact { position: absolute; right: 80px; bottom: 30px; z-index: 6; display: flex; align-items: center; gap: 5px; max-width: calc(100% - 95px); background: var(--raised); color: var(--text); font-size: 12px; padding: 3px 6px; border: 1px solid var(--line-strong); border-radius: 5px; }
+.chart-outcome span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.chart-outcome button { font-size: 15px; padding: 0 4px; }
+.chart-outcome.bad, .chart-outcome.warn { color: var(--accent); }
+.chart-outcome.ok { color: var(--long); }
+.drag-impact { right: 8px; top: 4px; bottom: auto; z-index: 12; pointer-events: none; font: 12px var(--mono); max-width: calc(100% - 16px); }
+.feed { position: relative; }
+.news-held { position: absolute; top: 4px; z-index: 8; right: 14px; padding: 6px 12px; border-radius: 6px; background: var(--accent); color: var(--bg); font-size: 12px; font-weight: 650; }
+@container (max-width: 485px) {
+  :is(.chart-btc-actions,.chart-quick-actions) { padding-inline: 4px; gap: 9px; }
+  :is(.chart-btc-actions,.chart-quick-actions) .trade-group-label { padding-inline: 5px; }
+  :is(.chart-btc-actions,.chart-quick-actions) .trade-group button { min-width: 2.85em; font-size: calc(12px * var(--trade-scale)); }
+}
+@container (max-width: 395px) {
+  :is(.chart-btc-actions,.chart-quick-actions) .trade-group-label { padding-inline: 3px; font-size: 11px; }
+  :is(.chart-btc-actions,.chart-quick-actions) .trade-group button { min-width: 2.65em; font-size: calc(11px * var(--trade-scale)); }
+}
+
+.chart-price.stale { color: var(--accent); }
+.chart-price.stale::after { content: ' · neaktuální'; font-size: 11px; }
+
+.limit-context { display: flex; justify-content: space-between; gap: 5px; flex-wrap: wrap; font-size: 11px; color: var(--muted); margin-top: 6px; }
+.limit-context .stale { color: var(--accent); }
+.positions-table :is(td,th):last-child { position: sticky; right: 0; background: var(--surface); box-shadow: -1px 0 var(--line); }
+.positions-table tbody tr:hover td:last-child { background: var(--raised); }
+@media (max-width: 1440px) {
+  .positions-table :is(td,th) { padding-inline: 7px; }
+  .positions-table .close-pcts .ghost-button { padding-inline: 5px; }
+}
+
+/* One chart marker per candle. The list overlays only the chart under inspection. */
+.headline-list { position:absolute; z-index:18; padding:3px; border:1px solid var(--line-strong); border-radius:7px; background:var(--raised); box-shadow:0 6px 18px #0005; overflow:auto; overscroll-behavior:contain; }
+.headline-list button { display:flex; text-align:left; align-items:baseline; gap:9px; width:100%; padding:7px; color:var(--text); font-size:12px; line-height:1.45; }
+.headline-list button + button { border-top:1px solid var(--line); }
+.headline-list button:hover, .headline-list button:focus-visible { background:var(--hover); }
+.headline-list time { color:var(--accent); font:11px var(--mono); }
+.headline-list span { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
+.news.news-selected { outline:2px solid var(--accent); outline-offset:-2px; }
+.news.news-selected .news-time { color:var(--accent); }
+
+/* Short-lived feedback. Never interpolate a draggable target's position. */
+.order-selector, .order-selector button { flex-shrink:0; white-space:nowrap; }
+.chart-pane.active::after { box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 64%,transparent); }
+.chart-pane:has(.chart-price.stale) .chart-head { background:color-mix(in srgb,var(--accent) 8%,var(--surface)); }
+.entry-pulse { position:absolute; opacity:0; left:0; right:75px; height:3px; margin-top:-1px; transform-origin:left; background:var(--long); pointer-events:none; }
+.entry-pulse.short { background:var(--short); }
+.pos-pnl { border-radius:3px; }
+@media (prefers-reduced-motion: no-preference) {
+  [data-chart-fx="on"] .pos-pill.level { transition:border-color 130ms ease-out,background-color 130ms ease-out; }
+  [data-chart-fx="on"] .pos-pill.level.dragging { border-color:currentColor; background-color:color-mix(in srgb,currentColor 16%,var(--surface)); }
+}
+
+/* Trade journal. Reuse the PnL window and leave chart trading controls out. */
+.journal-switch,.journal-rating button {
+  background:var(--raised);border:1px solid var(--line-strong);color:var(--text);border-radius:7px;
+  min-height:32px;padding:5px 11px;font-size:13px;
+}
+.journal-switch:hover,.journal-rating button:hover,.journal-list button:hover {background:var(--hover)}
+.journal-switch,.journal-rating button[aria-pressed=true] {color:var(--accent);border-color:color-mix(in srgb,var(--accent) 38%,transparent)}
+.journal {font-size:13px;font-variant-numeric:tabular-nums;min-width:0}
+.journal-today,.journal-heading,.journal-rating,.journal-save,.journal-list span {
+  display:flex;align-items:center;gap:12px;justify-content:space-between;
+}
+.journal-today {justify-content:flex-start;gap:8px 26px;color:var(--muted);flex-wrap:wrap;margin:0 0 16px}
+.journal-today b {font-size:16px;margin-left:4px}
+.journal-today b:not(.up,.down) {color:var(--text)}
+.journal-body {display:grid;grid-template-columns:clamp(240px,25%,310px) minmax(0,1fr);gap:24px;border-top:1px solid var(--line);padding-top:16px}
+.journal-index {align-self:start;position:sticky;top:0;background:var(--surface);min-width:0}
+.journal-index label {display:flex;align-items:center;gap:7px;background:var(--bg);color:var(--muted);border:1px solid var(--line-strong);border-radius:7px;padding:0 10px;margin-bottom:8px}
+.journal-index label:focus-within {border-color:var(--accent)}
+.journal-index input {width:100%;height:34px;background:transparent;border:0;color:var(--text);outline:none}
+.journal-list {max-height:clamp(200px,100vh - 345px,570px);overflow-y:auto;scrollbar-gutter:stable}
+.journal-list button {display:block;width:100%;padding:12px 10px;border-bottom:1px solid var(--line);border-radius:5px}
+.journal-list button[aria-pressed=true] {background:var(--accent-wash);box-shadow:inset 3px 0 var(--accent)}
+.journal-list span:last-child,.journal-values small,.journal-save span,.journal-figure figcaption {color:var(--muted);font-size:12px}
+.journal-list span:last-child {margin-top:5px;gap:4px}
+.journal-list span:first-child {font-size:14px}
+.journal-heading {font-size:17px;flex-wrap:wrap}
+.journal-heading strong {font-size:21px}
+.journal-heading b span {font-size:14px;margin-left:5px}
+.journal-values {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:16px 0;color:var(--muted)}
+.journal-values b {display:block;color:var(--text);font-size:15px;margin:4px 0}
+.journal-values div {overflow-wrap:anywhere}
+.journal-figure {margin:0 0 14px}
+.journal-chart,.journal-no-chart {height:clamp(160px,24vh,240px);background:var(--bg);border-radius:7px;overflow:hidden}
+.journal-no-chart {display:grid;place-items:center;color:var(--muted)}
+.journal-figure figcaption {margin-top:6px}
+.journal-origin,.journal-events {color:var(--muted);margin:10px 0;line-height:1.55;overflow-wrap:anywhere}
+.journal-origin b {color:var(--accent)}
+.journal-origin p {margin:2px 0;color:var(--text);font-size:14px}
+.journal-events summary {cursor:pointer;color:var(--text)}
+.journal-events div {display:grid;grid-template-columns:70px 1fr 1fr;gap:8px;margin:4px 0}
+.journal-form fieldset {border:0;border-top:1px solid var(--line);min-width:0;padding:14px 0 0;margin:0}
+.journal-rating {justify-content:flex-start;gap:6px;flex-wrap:wrap}
+.journal-rating b {margin-right:8px}
+.journal-rating button[aria-pressed=true] {background:var(--accent-wash)}
+.journal-form textarea {width:100%;border:1px solid var(--line-strong);background:var(--bg);color:var(--text);font:inherit;
+  line-height:1.5;resize:vertical;border-radius:7px;padding:9px 11px;display:block;margin:10px 0}
+.journal-save button:disabled {background:var(--raised);color:var(--muted)}
+@media (min-width:980px) {
+  .journal {display:grid;grid-template-columns:auto 1fr;align-items:center}
+  .journal>.pnl-export {justify-self:end}
+  .journal>.pnl-export:has(form),.journal-body,.journal>p {grid-column:1/-1;justify-self:stretch}
+}
+@media (max-width:980px) {.journal-values {grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:760px) {
+  .journal-body {grid-template-columns:minmax(0,1fr);gap:16px}
+  .journal-index {position:static}
+  .journal-list {max-height:148px}
+  .journal-rating b {width:100%}
+  .journal-rating button {padding:5px 8px}
+}
+
+.journal-note {font-size:12px;color:var(--muted);margin-left:auto}

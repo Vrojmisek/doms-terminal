@@ -100,7 +100,7 @@ function MiniChart({ symbol, time, price }) {
     // Reuse the public candle stream used by the main charts.
     send({ t: 'preview', symbol });
     const timeout = setTimeout(() => controller.abort(), 12_000);
-    loadHistory(symbol, '1', controller.signal)
+    loadHistory(symbol, '1', controller.signal, { recent: 'first' })
       .then(history => {
         if (cancelled) return;
         if (!Array.isArray(history) || !history.length) throw Error('empty');

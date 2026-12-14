@@ -108,6 +108,7 @@ function NewsFrame({ item, fresh, reducedMotion, visible, onVisibleChange, child
     return (
       <motion.article
         ref={elRef}
+        data-news-id={item.id}
         className={className}
         data-reaction={reaction.direction || undefined}
         data-reaction-symbol={reaction.symbol || undefined}
@@ -124,6 +125,7 @@ function NewsFrame({ item, fresh, reducedMotion, visible, onVisibleChange, child
   return (
     <article
       ref={elRef}
+      data-news-id={item.id}
       className={className}
       data-reaction={reaction.direction || undefined}
       data-reaction-symbol={reaction.symbol || undefined}
@@ -258,10 +260,40 @@ export function NewsFeed() {
   const allNews = useData((s) => s.news);
   const clearedAt = useUi((s) => s.clearedAt);
   const news = React.useMemo(() => (clearedAt ? allNews.filter((n) => n.receivedAt > clearedAt) : allNews), [allNews, clearedAt]);
+  const [held, setHeld] = React.useState(null);
+  const items = held || news;
+  const heldIds = React.useMemo(() => held && new Set(held.map(n => n.id)), [held]);
+  const waiting = heldIds ? news.reduce((count,n) => count + Number(!heldIds.has(n.id)), 0) : 0;
+  const hold = e => {
+    if (e.pointerType === 'touch' || !e.target.closest('.trade-group')) return;
+    setHeld(current => current || news);
+  };
   const hidden = allNews.length - news.length;
   const [limit, setLimit] = React.useState(PAGE);
+  const [target, setTarget] = useState(null);
+  useEffect(() => {
+    const reveal = ({ detail }) => {
+      const index = news.findIndex(n => n.id === detail);
+      if (index < 0) return;
+      setHeld(null);
+      setLimit(prev => Math.max(prev, index + 1));
+      setTarget({ id: detail });
+    };
+    window.addEventListener('feed:reveal', reveal);
+    return () => window.removeEventListener('feed:reveal', reveal);
+  }, [news]);
+  useEffect(() => {
+    if (!target) return;
+    const el = scrollRef.current?.querySelector('[data-news-id="' + CSS.escape(String(target.id)) + '"]');
+    if (!el) return;
+    el.scrollIntoView({ block:'center', behavior:'instant' });
+    el.classList.add('news-selected');
+    const t = setTimeout(()=>setTarget(null), 3200);
+    return () => { clearTimeout(t); el.classList.remove('news-selected'); };
+  },[target]);
   const clearDesk = () => {
     if (!news.length) return;
+    setHeld(null);
     const prev = clearedAt;
     // Server clock of the newest item, so the PC clock cannot hide or show the wrong news.
     setPref({ clearedAt: Math.max(...allNews.map((n) => n.receivedAt || 0)) });
@@ -303,7 +335,13 @@ export function NewsFeed() {
           </button>
         </div>
       </div>
-      <div className="feed-scroll" ref={scrollRef}>
+      {waiting > 0 && <button className="news-held" onClick={() => { setHeld(null); scrollRef.current?.scrollTo(0, 0); }}>
+        Nové zprávy ({waiting})
+      </button>}
+      <div className="feed-scroll" ref={scrollRef} onPointerOver={hold} onFocus={hold}
+        onPointerLeave={() => setHeld(null)}
+        onPointerMove={e => { if (held && !e.buttons && !e.target.closest('.trade-group')) setHeld(null); }}
+        onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setHeld(null); }}>
         {news.length === 0 && (
           <div className="empty">
             {hidden > 0 ? (
@@ -319,7 +357,7 @@ export function NewsFeed() {
           </div>
         )}
         <NewsVisContext.Provider value={vis}>
-          {news.slice(0, limit).map((item) => (
+          {items.slice(0, limit).map((item) => (
             <NewsItem key={item.id} item={item} reducedMotion={reducedMotion} />
           ))}
         </NewsVisContext.Provider>

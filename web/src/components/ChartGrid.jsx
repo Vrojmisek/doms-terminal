@@ -17,11 +17,37 @@ import { subscribe, loadHistory, toggleWatch, WATCH_LIMIT } from '../server.js';
 import { baseOf, fmtPct, fmtPrice } from '../format.js';
 import { roundToTick } from '../splitSl.js';
 
+import { ChartNews } from './ChartNews.jsx';
+import { orderFeedback } from '../order-feedback.js';
+
+function ChartOrderStatus({ symbol }) {
+  const order = useData(s => s.chartOrders[symbol]);
+  const [hidden, setHidden] = useState(null);
+  useEffect(() => {
+    if (!order || ['sending', 'accepted', 'unknown', 'partial-unknown', 'partial-open'].includes(order.phase)) return;
+    const t = setTimeout(() => setHidden(order), 7000);
+    return () => clearTimeout(t);
+  }, [order]);
+  if (!order || order === hidden) return null;
+  const { label, detail, tone, name } = orderFeedback(order);
+  return <div className={`chart-outcome ${tone}`} role="status" title={detail}>
+    <span>{name} · {label}{order.filledQty > 0 ? ` · ${order.filledQty}/${order.orderQty || order.qty}` : ''}</span>
+    {order.phase !== 'sending' && <button aria-label="Skrýt stav příkazu" onClick={() => setHidden(order)}>×</button>}
+  </div>;
+}
+
 function ChartQuote({ symbol }) {
   const price = useData((s) => s.prices[symbol]?.[0]);
   const change = useData((s) => s.prices[symbol]?.[1]);
+  const age = useData(s => s.metrics.quoteAge?.[symbol]);
+  const connected = useData(s => s.connected);
+  const actual = useData(s => s.positions.find(p => p.symbol === symbol)?.leverage);
+  const target = useData(s => Math.min(s.settings.leverage, s.marketsBySymbol?.[symbol]?.maxLeverage ?? Infinity));
+  const stale = !connected || age == null || age > 10000;
+  const freshness = !connected ? 'Odpojeno' : age == null ? 'Čekám na cenu' : `Stáří ceny při kontrole ${(age / 1000).toFixed(1)} s`;
+  const detail = `${freshness} · ${actual ? 'Páka pozice ' + actual + '× · ' : 'Virtuální účet · '}Cílová páka pro vstup ${target}×`;
   return <>
-    <span className="chart-price">{fmtPrice(price)}</span>
+    <span className={`chart-price${stale ? ' stale' : ''}`} title={detail} aria-label={stale ? `${fmtPrice(price)} · ${freshness}` : undefined}>{fmtPrice(price)}</span>
     <span className={`chart-change ${change > 0 ? 'up' : change < 0 ? 'down' : ''}`}>{fmtPct(change)}</span>
   </>;
 }
@@ -176,16 +202,33 @@ export function ChartPane({ index, visible = true }) {
   volSourceRef.current = volSource;
   const setPref = useUi((s) => s.setPref);
   const { symbol, interval } = chart;
+  const previousSymbol = useRef(symbol);
+  useEffect(() => {
+    if (previousSymbol.current === symbol) return;
+    previousSymbol.current = symbol;
+    if (useUi.getState().chartEffects && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      paneRef.current?.querySelector('.symbol-base')?.animate([{color:'var(--accent)'},{color:'var(--text)'}], {duration:180});
+    }
+  }, [symbol]);
 
   const market = useData((s) => s.marketsBySymbol?.[symbol]);
-  const news = useData((s) => s.news);
+  const selectHeadlines = React.useMemo(() => {
+    let source, relevant = [];
+    return ({ news }) => {
+      if (news === source) return relevant;
+      source = news;
+      const next = news.filter(n => n.symbols?.includes(symbol));
+      if (next.length !== relevant.length || next.some((item, i) => item !== relevant[i])) relevant = next;
+      return relevant;
+    };
+  }, [symbol]);
+  const news = useData(selectHeadlines);
   const boxRef = useRef(null);
   const chartRef = useRef(null);
   const seriesRef = useRef(null);
   const volRef = useRef(null); // volume series (bars or area), null when off
   const barsRef = useRef([]); // loaded bars, so the volume can be redrawn when its style changes
   const plottedKey = useRef(null);
-  const markersKeyRef = useRef('');
   const colorsRef = useRef(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -410,7 +453,7 @@ export function ChartPane({ index, visible = true }) {
             });
           }
         })
-        .catch(() => {})
+        .catch(() => { if (!cancelled) { hasMore = false; setLoadError(true); } })
         .finally(() => {
           backfilling = false;
         });
@@ -420,7 +463,7 @@ export function ChartPane({ index, visible = true }) {
     };
     const ts = chartRef.current?.timeScale();
     if (hasMore) ts?.subscribeVisibleLogicalRangeChange(onRangeChange);
-    loadHistory(symbol, interval, controller.signal)
+    loadHistory(symbol, interval, controller.signal, { recent: 'first' })
       .then((bars) => {
         if (cancelled) return;
         if (!Array.isArray(bars)) throw new Error('Invalid history response');
@@ -440,6 +483,7 @@ export function ChartPane({ index, visible = true }) {
         barsRef.current = combined;
         seriesRef.current.setData(combined);
         drawVolume();
+        if (hasMore && (combined.length < 2000 || reload > 0)) loadOlder();
         if (hadPreview && prevRange && c) {
           let addedLeft = 0;
           if (firstPrevTime != null) {
@@ -486,28 +530,6 @@ export function ChartPane({ index, visible = true }) {
       off();
     };
   }, [symbol, interval, reload]);
-
-  // Headlines about this stock, at their minute.
-  useEffect(() => {
-    const step = INTERVAL_SEC[interval] || 60;
-    const accent = colorsRef.current.accent;
-    const markers = [];
-    for (const n of news) {
-      if (!n.symbols?.includes(symbol)) continue;
-      markers.push({
-        time: Math.floor(n.time / 1000 / step) * step,
-        position: 'aboveBar',
-        color: accent,
-        shape: 'circle',
-        size: 0.6,
-      });
-    }
-    markers.sort((a, b) => a.time - b.time);
-    const sig = `${symbol}|${accent}|${markers.map((m) => m.time).join(',')}`;
-    if (sig === markersKeyRef.current) return;
-    markersKeyRef.current = sig;
-    seriesRef.current.setMarkers(markers);
-  }, [news, symbol, interval, theme]);
 
   return (
     <div ref={paneRef} className={`panel chart-pane ${isActive ? 'active' : ''} ${expanded ? 'expanded' : ''}`} onMouseDown={() => !isActive && setActive(index)}>
@@ -565,6 +587,8 @@ export function ChartPane({ index, visible = true }) {
           onPointerCancel={cancelLimitPress}
           onClick={handleChartClick}
         />
+        {ready && <ChartNews {...{ chartRef, seriesRef, boxRef, symbol, news, theme }} seconds={INTERVAL_SEC[interval]} />}
+        <ChartOrderStatus symbol={symbol} />
         <ChartFunding symbol={symbol} />
         {ready && <AlertLayer key={`alerts:${symbol}`} chartRef={chartRef} seriesRef={seriesRef} boxRef={boxRef} symbol={symbol} theme={theme} />}
         {ready && <PositionLayer key={`position:${symbol}`} chartRef={chartRef} seriesRef={seriesRef} boxRef={boxRef} symbol={symbol} theme={theme} />}

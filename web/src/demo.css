@@ -52,3 +52,15 @@
   .m-app .wl-open { flex-wrap: wrap; column-gap: 5px; }
   .m-app .wl-cell-head { flex-wrap: wrap; }
 }
+
+.topbar .segmented button { white-space: nowrap; }
+@media (max-width: 1680px) {
+  .topbar { gap: 9px; }
+  .topbar .field { gap: 5px; }
+}
+@media (max-width: 800px) {
+  .pd-head .journal-note { display: none; }
+  .journal-today { flex-wrap: wrap; }
+  .journal-save { flex-wrap: wrap; }
+  .journal-body, .journal-detail, .journal-figure { min-width: 0; }
+}

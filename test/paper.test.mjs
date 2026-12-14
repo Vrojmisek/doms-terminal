@@ -1,6 +1,31 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
+test('a partial exit floors to whole lots and cannot silently close the last lot', () => {
+  const a = new PaperAccount();
+  a.updatePrices({ AAPL: 100 });
+  a.order('AAPL', 'Buy', 0.000003);
+  a.close('AAPL', 75);
+  assert.equal(a.position('AAPL').size, 1e-8);
+  assert.throws(() => a.close('AAPL', 50));
+  assert.equal(a.closedPnl.length, 1);
+});
+
+test('verified remainder cannot close a new trade, journal remembers stops at exit', () => {
+  const a = new PaperAccount();
+  a.updatePrices({ AAPL: 100 });
+  const before = a.order('AAPL', 'Buy', 1000).positions[0];
+  a.tpsl('AAPL', { sl: 95 });
+  a.updatePrices({ AAPL: 110 });
+  a.quickSl('AAPL', 100.12, 100, 'Buy', '10', { entry: 100, sl: 95, fee: 0.055 });
+  assert.throws(() => a.quickSl('AAPL', 100, 100, 'Buy', '10', { entry: 100, sl: 100.12, fee: 0 }));
+  a.close('AAPL', 50);
+  a.close('AAPL', 100, undefined, before, true);
+  assert.deepEqual(a.closedPnl[0].changes.map(c => c.sl), [95, 100.12]);
+  a.order('AAPL', 'Buy', 500);
+  assert.throws(() => a.close('AAPL', 100, undefined, before, true));
+});
+
 test('a chart limit stays pending until the public quote crosses, then fills locally', () => {
   const account = new PaperAccount();
   account.updatePrices({ MSFT: 100 });

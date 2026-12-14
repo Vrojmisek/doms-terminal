@@ -58,6 +58,11 @@ try {
   await expect(page.locator('.account tbody')).toContainText('5×');
   const chart = page.getByRole('region', { name: 'Graf AAPL', exact: true });
   await expect(page.locator('.chart-loading')).toHaveCount(0);
+  await expect(page.locator('.chart-outcome')).toContainText('Long AAPL');
+  await page.getByRole('button', { name: /Spravovat AAPL/ }).click();
+  await expect(page.getByRole('button', {name: /Stop loss na vstup/})).toBeDisabled();
+  await expect(page.locator('.cm-close-row button')).toHaveCount(4);
+  await page.keyboard.press('Escape');
   await chart.click({ button: 'right', position: { x: 220, y: 58 } });
   await page.getByRole('button', { name: /Dát take profit 50 %/ }).click();
   await page.getByRole('tab', { name: /Čekající/ }).click();
@@ -72,17 +77,34 @@ try {
   await expect(second.locator('.account tbody tr')).toHaveCount(0);
   checks.push('A second tab has a fresh independent 10,000 USD account');
   await second.close();
-  await page.locator('.account').getByTitle('Zavřít 50 % trhem', { exact: true }).click();
-  await page.locator('.account').getByTitle('Zavřít 100 % trhem', { exact: true }).click();
+  await page.locator('.account').getByTitle(/Zavřít 50 % trhem .*zbude/).click();
+  await page.locator('.account').getByTitle(/Zavřít 100 % trhem .*zbude/).click();
   await expect(page.locator('.account tbody tr')).toHaveCount(0);
   await page.getByRole('tab', { name: /Historie/ }).click();
   await expect(page.locator('.account tbody tr')).toHaveCount(2);
   checks.push('Partial and full close create local trade history');
   await page.getByRole('tab', { name: 'PnL', exact: true }).click();
   await page.getByRole('button', { name: 'Otevřít přehled' }).click();
+  const sentinel = 'local-note-42379';
+  await page.getByRole('button', {name:'Obchodní deník'}).click();
+  await expect(page.locator('.journal-list button')).toHaveCount(2);
+  await expect(page.locator('.journal-chart canvas').first()).toBeVisible();
+  await expect(page.locator('.journal-events')).toContainText('Průběh SL a TP');
+  await page.getByRole('button', {name:'Dodržen', exact:true}).click();
+  await page.getByLabel('Soukromá poznámka').fill(sentinel);
+  await page.getByRole('button', {name:'Uložit',exact:true}).click();
+  await expect(page.locator('.journal-saved')).toBeVisible();
+  await page.locator('.journal-list button').nth(1).click();
+  await expect(page.getByLabel('Soukromá poznámka')).toHaveValue('');
+  await page.locator('.journal-list button').first().click();
+  await expect(page.getByLabel('Soukromá poznámka')).toHaveValue(sentinel);
+  assert.ok(!(await page.evaluate(() => JSON.stringify([localStorage,sessionStorage]))).includes(sentinel));
+  await page.locator('.journal-switch').click();
+  checks.push('Chart controls, journal candles, SL/TP history and per-exit tab-only reviews work');
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export JSON' }).click();
   const exported = JSON.parse(await readFile(await (await downloadPromise).path(), 'utf8'));
+  assert.ok(!JSON.stringify(exported).includes(sentinel));
   assert.equal(exported.mode, 'paper');
   assert.equal(exported.trades.length, 2);
   assert.ok(exported.trades.every(trade => trade.originKind === 'news' && trade.origin.title && trade.fee > 0));
@@ -91,7 +113,9 @@ try {
 
   await chart.click({ modifiers: ['Control'], position: { x: 220, y: 58 } });
   const limit = page.getByRole('dialog', { name: 'Virtuální limitní vstup' });
-  await limit.getByLabel('Velikost příkazu (USD)').fill('250');
+  await expect(limit.locator('.limit-presets button')).toHaveCount(4);
+  await limit.locator('.limit-presets button').nth(1).click();
+  await expect(limit.getByLabel('Velikost příkazu (USD)')).toHaveValue('250');
   await limit.getByRole('button', { name: 'Zadat Short' }).click();
   await page.getByRole('tab', { name: /Čekající/ }).click();
   await expect(page.locator('.account tbody')).toContainText('Limit');
@@ -146,6 +170,10 @@ try {
   await expect(page.getByRole('dialog')).toContainText('Pouze lokální simulace');
   await page.getByRole('tab', { name: 'Obchodování', exact: true }).click();
   await expect(page.getByRole('dialog')).toContainText('0,055 %');
+  await page.getByLabel('Pokles od denního maxima v USD').fill('12');
+  await page.getByLabel('Odhad poplatku za jednu stranu v procentech').fill('0.055');
+  await page.getByRole('switch', {name:'Jemné efekty grafů'}).click();
+  await expect(page.getByRole('switch', {name:'Jemné efekty grafů'})).not.toBeChecked();
   await page.keyboard.press('Escape');
   checks.push('Layouts, maximize, reset and public settings work');
   await page.getByRole('button', { name: 'Short MSFT za 250 USD', exact: true }).first().click();
@@ -174,7 +202,7 @@ try {
   assert.ok(new Set(arrivals.slice(0,12)).size>=10, JSON.stringify({arrivals}));
   checks.push('A labelled fictional story arrives every minute for 20 minutes, with varied topics and repeating cycles');
   await page.route('**/api/tickers',route=>route.fulfill({status:503,json:{error:'fixture outage'}}));
-  await page.clock.fastForward(21000);
+  await page.clock.fastForward(11500);
   await expect(page.getByText('zastaralé · pauza',{exact:true})).toBeVisible();
   await expect(page.getByRole('button',{name:'Long AAPL za 250 USD',exact:true}).first()).toBeDisabled();
   assert.equal(await page.locator('.chart-price').first().innerText(),'225.00');
@@ -206,6 +234,8 @@ try {
   checks.push('Public market data uses same-origin GET requests; welcome is dismissible and replayable');
   assert.deepEqual(errors, []);
   for (const r of requests) {
+    assert.ok(!JSON.stringify(r).includes(sentinel));
+    assert.ok(!r.url.includes('/api/journal'));
     assert.ok(r.url.startsWith(origin + '/'), r.url);
     assert.equal(r.method, 'GET');
     assert.ok(!r.headers.authorization && !r.headers['x-bapi-api-key']);
@@ -214,4 +244,4 @@ try {
   checks.push('All browser traffic is same-origin GET with no authentication or trading requests');
   await writeFile(new URL('browser-checks.json', artifacts), JSON.stringify({ checks, requestCount: requests.length, errors, environmentRequests }, null, 2));
   console.log(checks.join('\n'));
-} finally { await browser.close(); }
+} finally { if (errors.length) console.error(errors.slice(0,3)); await browser.close(); }

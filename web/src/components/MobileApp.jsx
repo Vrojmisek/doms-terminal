@@ -62,6 +62,11 @@ function MobileSizes({ symbol }) {
 
 export function MobileApp() {
   const [tab, setTab] = useState('news');
+  useEffect(() => {
+    const reveal = () => setTab('news');
+    window.addEventListener('feed:reveal', reveal);
+    return () => window.removeEventListener('feed:reveal', reveal);
+  }, []);
   const active = useUi((s) => s.active);
   const symbol = useUi((s) => s.charts[s.active]?.symbol);
   const positions = useData((s) => s.positions.length);

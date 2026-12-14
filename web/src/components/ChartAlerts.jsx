@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { LineStyle } from 'lightweight-charts';
 import { Bell, BellOff, Crosshair, Minus, ShieldAlert, SlidersHorizontal, X } from 'lucide-react';
 import { useData, useUi } from '../store.js';
-import { addAlert, cancelSplitSl, cancelSplitTp, clearAlerts, closePosition, moveAlert, removeAlert, setTpSl, setQuickSl, setQuickTp } from '../server.js';
+import { breakEvenPrice, closePlan } from '../demo/trade-math.mjs';
+import { closeBusy, addAlert, cancelSplitSl, cancelSplitTp, clearAlerts, closePosition, moveAlert, removeAlert, setTpSl, setQuickSl, setQuickTp } from '../server.js';
 import { baseOf, fmtCloseAction, fmtPct, fmtPrice, fmtUsd } from '../format.js';
 import { computeSlCoverage, getPositionSplitSls, getPositionSplitTps } from '../splitSl.js';
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -188,12 +189,16 @@ function AlertContent({ chartRef, seriesRef, boxRef, symbol, theme }) {
 export function ChartMenu({ seriesRef, boxRef, symbol, trade = true, onNewLevel, onManageLevels, onEditLevel }) {
   const orderType = useUi((s) => s.orderType);
   const slippage = useUi((s) => s.slippage);
-  const [menu, setMenu] = useState(null); // { x, y, price }
+  const [menu, setMenu] = useState(null);
+  const [more, setMore] = useState(false);
+  const [preview, setPreview] = useState('');
+  const fee = useUi(s => s.breakEvenFee);
+  const closing = useData(s => closeBusy(s, symbol)); // { x, y, price }
   const ref = useRef(null);
   const round = useTick(symbol);
   const position = useData((s) => s.positions.find((p) => p.symbol === symbol));
   const live = useData((s) => menu ? s.prices[symbol]?.[0] : undefined) ?? position?.mark;
-  const canTrade = useData((s) => s.connected && s.settings.hasKeys);
+  const canTrade = useData((s) => s.connected && s.settings.canTrade);
   const alertCount = useData((s) => s.alerts.filter((a) => a.symbol === symbol).length);
   const slBusy = useData((s) => Boolean(s.pending[`${symbol}:splitSl`]));
   const tpBusy = useData((s) => Boolean(s.pending[`${symbol}:splitTp`]));
@@ -203,12 +208,28 @@ export function ChartMenu({ seriesRef, boxRef, symbol, trade = true, onNewLevel,
   useEffect(() => {
     const box = boxRef.current;
     if (!box) return undefined;
+    const open = (x, y, price, entry, trigger) => {
+      const r = box.getBoundingClientRect();
+      const state = useData.getState();
+      const pos = trade && state.positions.find(p => p.symbol === symbol);
+      const ref = state.prices[symbol]?.[0] ?? pos?.mark;
+      const isTp = pos && (pos.side === 'Buy' ? price > ref : price < ref);
+      setPreview('');
+      setMore(false);
+      setMenu({ x, y, w: r.width, h: r.height, price, entry, trigger, isTp,
+        original: pos && { id: pos.id, side: pos.side, size: pos.sizeStr, entry: pos.entry } });
+    };
+    const onEntry = (e) => {
+      const r = box.getBoundingClientRect();
+      const anchor = e.detail.trigger.getBoundingClientRect();
+      open(anchor.left - r.left, anchor.top - r.top, e.detail.price, true, e.detail.trigger);
+    };
     const onMenu = (e) => {
       e.preventDefault();
       const r = box.getBoundingClientRect();
       const p = seriesRef.current?.coordinateToPrice(e.clientY - r.top);
       if (!(p > 0)) return;
-      setMenu({ x: e.clientX - r.left, y: e.clientY - r.top, w: r.width, h: r.height, price: round(p) });
+      open(e.clientX - r.left, e.clientY - r.top, round(p), false);
     };
     const onLevelMenu = (e) => {
       const level = useUi.getState().levels.find(l => l.id === e.detail?.id && l.symbol === symbol);
@@ -217,15 +238,21 @@ export function ChartMenu({ seriesRef, boxRef, symbol, trade = true, onNewLevel,
       setMenu({ x: e.detail.clientX - r.left, y: e.detail.clientY - r.top, w: r.width, h: r.height,
         price: level.price, levelId: level.id, trigger: e.detail.trigger });
     };
+    box.addEventListener('chart:manage-position', onEntry);
     box.addEventListener('contextmenu', onMenu);
     box.addEventListener('chart:level-menu', onLevelMenu);
     return () => {
+      box.removeEventListener('chart:manage-position', onEntry);
       box.removeEventListener('contextmenu', onMenu);
       box.removeEventListener('chart:level-menu', onLevelMenu);
     };
-  }, [boxRef, seriesRef, round, symbol]);
+  }, [boxRef, seriesRef, round, symbol, trade]);
 
   useEffect(() => setMenu(null), [symbol]);
+  useLayoutEffect(() => {
+    const prev = menu?.original;
+    if (prev && (!position || position.id !== prev.id || position.side !== prev.side || position.sizeStr !== prev.size || position.entry !== prev.entry)) setMenu(null);
+  }, [menu, position]);
 
   useEffect(() => {
     if (!menu) return undefined;
@@ -261,12 +288,13 @@ export function ChartMenu({ seriesRef, boxRef, symbol, trade = true, onNewLevel,
     const top = Math.max(4, menu.h - axisH - el.offsetHeight - 6);
     el.style.transform = `translate(${left}px, ${top}px)`;
     el.style.visibility = 'visible';
+    if (menu.entry && !more) el.querySelector('.cm-more')?.focus({ preventScroll: true });
     if (menu.levelId) el.querySelector('button')?.focus({ preventScroll: true });
-  }, [menu]);
+  }, [menu, more]);
 
   if (!menu) return null;
   const p = menu.price;
-  const marker = <div className="cm-marker" style={{ top: Math.round(menu.y) }} aria-hidden="true" />;
+  const marker = !menu.entry && <div className="cm-marker" style={{ top: Math.round(menu.y) }} aria-hidden="true" />;
   const run = (fn) => () => {
     menu.trigger?.focus({ preventScroll: true });
     fn();
@@ -309,7 +337,8 @@ export function ChartMenu({ seriesRef, boxRef, symbol, trade = true, onNewLevel,
 
   let tpsl = null;
   // Watchlist charts: alerts and lines only, never TP/SL or closing.
-  if (position && trade) {
+  const managing = Boolean(position && trade && menu.original);
+  if (managing) {
     const long = position.side === 'Buy';
     const pnl = (p - position.entry) * position.size * (long ? 1 : -1);
     const validTp = Number.isFinite(live) && (long ? p > live : p < live);
@@ -317,14 +346,24 @@ export function ChartMenu({ seriesRef, boxRef, symbol, trade = true, onNewLevel,
     const splits = getPositionSplitSls(orders || [], position);
     const splitTps = getPositionSplitTps(orders || [], position);
     const coverage = computeSlCoverage(position, splits, market);
+    const be = breakEvenPrice(position, market?.tickSize, fee);
+    const beDisabled = !be || !live || (long ? be >= live : be <= live) ||
+      (position.sl && (long ? position.sl >= be : position.sl <= be)) || splits.length > 0;
+    const hint = splits.length ? 'Rozdělené SL zachováš v nabídce Další.' :
+      beDisabled ? 'Cena ještě nedosáhla cíle nebo je současný SL výhodnější.' :
+      `SL na ${fmtPrice(be)} pro celou pozici${fee ? ' včetně odhadu poplatků' : ''}`;
+    const beButton = <button type="button" className="cm-be" disabled={!canTrade || slBusy || beDisabled}
+      onClick={run(() => setQuickSl(symbol, be, 100, position, { entry: position.entry, sl: position.sl, fee }))} title={hint}
+      aria-label={`Stop loss na vstup ${be ? fmtPrice(be) : ''}`}>BE{fee ? '+' : ''}</button>;
     tpsl = (
       <>
-        <div className="cm-sep" />
-        <div className="cm-label">
-          Pozice {long ? 'LONG' : 'SHORT'} {position.sizeStr}
-          {coverage.incomplete && <span className="cm-warn"> · SL kryje jen {Math.round(coverage.coveragePct)} %</span>}
+        <div className="cm-head cm-trade-head">
+          <span title={`${symbol} · ${fmtPrice(p)}`}>{preview || `${baseOf(symbol)} ${long ? 'Long' : 'Short'} ${position.sizeStr} · ${fmtPrice(p)}`}</span>
+          {beButton}
+          <button type="button" className="cm-more" aria-expanded={more} onClick={() => { setMore(!more); setPreview(''); }}>{more ? 'Zpět' : 'Další…'}</button>
         </div>
-        <div className={`cm-row cm-tp-row ${validTp ? '' : 'cm-row-off'}`} role="group" aria-label={`Take profit na ${fmtPrice(p)}`}>
+        {more && <div className="cm-label">SL kryje {coverage.hasFullSl ? 100 : Math.min(100, Math.floor(coverage.coveragePct))} % · {hint}</div>}
+        {!more && !menu.entry && menu.isTp && <div className={`cm-row cm-tp-row ${validTp ? '' : 'cm-row-off'}`} role="group" aria-label={`Take profit na ${fmtPrice(p)}`}>
           <span>Take profit</span>
           {[25, 50, 75, 100].map((pct) => (
             <button type="button" key={pct} className="cm-pct"
@@ -335,8 +374,8 @@ export function ChartMenu({ seriesRef, boxRef, symbol, trade = true, onNewLevel,
               {pct}%
             </button>
           ))}
-        </div>
-        <div className={`cm-row cm-stop-row ${validSl ? '' : 'cm-row-off'}`} role="group" aria-label={`Stop loss na ${fmtPrice(p)}`}>
+        </div>}
+        {!more && !menu.entry && !menu.isTp && <div className={`cm-row cm-stop-row ${validSl ? '' : 'cm-row-off'}`} role="group" aria-label={`Stop loss na ${fmtPrice(p)}`}>
           <span>Stop loss</span>
           {[25, 50, 75, 100].map((pct) => (
             <button type="button" key={pct} className="cm-pct"
@@ -347,14 +386,24 @@ export function ChartMenu({ seriesRef, boxRef, symbol, trade = true, onNewLevel,
               {pct}%
             </button>
           ))}
-        </div>
+        </div>}
+        {!more && menu.entry && <button className="cm-item cm-protect" disabled={!canTrade || slBusy}
+          onClick={run(() => boxRef.current?.dispatchEvent(new CustomEvent('chart:open-split-sl', { detail: { symbol } })))}>
+          <ShieldAlert size={14} /> Spravovat SL · krytí {coverage.hasFullSl ? 100 : Math.min(100, Math.floor(coverage.coveragePct))} %
+        </button>}
+        {more && <>
+        <button className="cm-item cm-remainder" disabled={!canTrade || closing}
+          title="Ověřit virtuální pozici v této kartě. Zavřít jen stejnou nebo menší pozici se stejnou vstupní cenou a směrem."
+          onClick={run(() => closePosition(symbol, 100, true, position))}>
+          Ověřit a zavřít zbytek · {orderType === 'Limit' ? `IOC ${String(slippage).replace('.', ',')} %` : 'trhem'}
+        </button>
         <button className="cm-item" disabled={!canTrade || slBusy} onClick={run(() => boxRef.current?.dispatchEvent(new CustomEvent('chart:open-split-sl', { detail: { symbol } })))}>
           <ShieldAlert size={14} />
           <span>{splits.length ? 'Upravit stop loss…' : 'Spravovat stop loss…'}</span>
           <span className="cm-aside">{splits.length ? `${splits.length} části` : position.sl ? fmtPrice(position.sl) : 'není'}</span>
         </button>
         {position.tp ? (
-          <button className="cm-item" disabled={!canTrade} onClick={run(() => setTpSl(symbol, { tp: null }))}>
+          <button className="cm-item" disabled={!canTrade} onClick={run(() => setTpSl(symbol, { tp: null }, { expectedSide: position.side, expectedPrice: position.tp }))}>
             <X size={14} />
             <span>Zrušit take profit</span>
             <span className="cm-aside">{fmtPrice(position.tp)}</span>
@@ -368,7 +417,7 @@ export function ChartMenu({ seriesRef, boxRef, symbol, trade = true, onNewLevel,
           </button>
         ))}
         {position.sl ? (
-          <button className="cm-item" disabled={!canTrade} onClick={run(() => setTpSl(symbol, { sl: null }))}>
+          <button className="cm-item" disabled={!canTrade} onClick={run(() => setTpSl(symbol, { sl: null }, { expectedSide: position.side, expectedPrice: position.sl }))}>
             <X size={14} />
             <span>Zrušit stop loss</span>
             <span className="cm-aside">{fmtPrice(position.sl)}</span>
@@ -381,15 +430,22 @@ export function ChartMenu({ seriesRef, boxRef, symbol, trade = true, onNewLevel,
             <span className="cm-aside">{fmtPrice(o.triggerPrice)} · {o.qtyStr}</span>
           </button>
         ))}
-        <div className="cm-sep" />
-        <div className="cm-row cm-close-row" role="group" aria-label={orderType === 'Limit' ? `Zavřít pozici limitem ${String(slippage).replace('.', ',')} %` : 'Zavřít pozici trhem'}>
-          <span>{orderType === 'Limit' ? `Zavřít · limit ${String(slippage).replace('.', ',')} %` : 'Zavřít · market'}</span>
-          {[25, 50, 75, 100].map((pct) => (
-            <button key={pct} className="cm-pct" disabled={!canTrade} onClick={run(() => closePosition(symbol, pct))} title={fmtCloseAction(pct, orderType, slippage)} aria-label={fmtCloseAction(pct, orderType, slippage)}>
+        </>}
+        {!more && <div className="cm-row cm-close-row" role="group" aria-label={orderType === 'Limit' ? `Zavřít pozici limitem ${String(slippage).replace('.', ',')} %` : 'Zavřít pozici trhem'}>
+          <span>Zavřít teď<small>{orderType === 'Limit' ? `IOC ${String(slippage).replace('.', ',')} %` : 'market'}</small></span>
+          {[25, 50, 75, 100].map((pct) => {
+            let plan, error;
+            try { plan = closePlan(position, market, pct); } catch (e) { error = e.message; }
+            const detail = error || `Zavřít ${plan.qty} · zbude ${plan.remaining} ${baseOf(symbol)}`;
+            const title = error || fmtCloseAction(pct, orderType, slippage) + ' · ' + detail;
+            return <button key={pct} className="cm-pct" disabled={!canTrade || closing || !!error}
+              onMouseEnter={() => setPreview(detail)} onMouseLeave={() => setPreview('')}
+              onFocus={() => setPreview(detail)} onBlur={() => setPreview('')}
+              onClick={run(() => closePosition(symbol, pct, false, position))} title={title} aria-label={title}>
               {pct}%
-            </button>
-          ))}
-        </div>
+            </button>;
+          })}
+        </div>}
       </>
     );
   }
@@ -397,12 +453,14 @@ export function ChartMenu({ seriesRef, boxRef, symbol, trade = true, onNewLevel,
   const dist = live ? ((p - live) / live) * 100 : null;
   return (<>
     {marker}
-    <div ref={ref} className="chart-menu" role="menu" onContextMenu={(e) => e.preventDefault()}>
-      <div className="cm-head">
+    <div ref={ref} className={`chart-menu ${managing ? 'trade-menu' : ''} ${more ? 'more' : ''}`} role="menu" onContextMenu={(e) => e.preventDefault()}>
+      {tpsl}
+      {!managing && <div className="cm-head">
         <Crosshair size={13} />
         {baseOf(symbol)} {fmtPrice(p)}
         {dist != null && <span className="cm-aside">{fmtPct(dist)}</span>}
-      </div>
+      </div>}
+      {(!managing || more) && <>
       <button className="cm-item alert" onClick={run(() => addAlert(symbol, p))}>
         <Bell size={14} />
         <span>Alert na {fmtPrice(p)}</span>
@@ -423,7 +481,7 @@ export function ChartMenu({ seriesRef, boxRef, symbol, trade = true, onNewLevel,
           <span className="cm-aside">{alertCount}</span>
         </button>
       )}
-      {tpsl}
+      </>}
     </div>
   </>);
 }

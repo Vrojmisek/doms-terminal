@@ -124,6 +124,7 @@ export default function App() {
 function DisciplineBanner() {
   const hasKeys = useData((s) => s.connected); // the virtual account exists while the demo runs
   const closedPnl = useData((s) => s.closedPnl);
+  const givebackWarn = useUi(s => s.givebackWarn);
   const dailyLossLimit = useUi((s) => s.dailyLossLimit);
   const lossStreakWarn = useUi((s) => s.lossStreakWarn);
   const cooldownMin = useUi((s) => s.cooldownMin);
@@ -131,8 +132,20 @@ function DisciplineBanner() {
   const setPref = useUi((s) => s.setPref);
   const [now, setNow] = useState(() => Date.now());
 
+  useEffect(() => {
+    const tick = () => {
+      const current = new Date();
+      setNow(+current);
+      if (useUi.getState().todayClock !== current.toDateString()) setPref({ todayClock: current.toDateString() });
+    };
+    tick();
+    const timer = setInterval(tick, 30000);
+    window.addEventListener('focus',tick);
+    return () => { clearInterval(timer); window.removeEventListener('focus',tick); };
+  },[closedPnl, setPref]);
+
   const stats = useMemo(() => computeTodayStats(closedPnl, now), [closedPnl, now]);
-  const disc = evaluateDiscipline(stats, { dailyLossLimit, lossStreakWarn, cooldownMin }, now, dismissedKey);
+  const disc = evaluateDiscipline(stats, { givebackWarn, dailyLossLimit, lossStreakWarn, cooldownMin }, now, dismissedKey);
 
   useEffect(() => {
     if (!disc.cooldownActive) return undefined;

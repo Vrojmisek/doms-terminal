@@ -1,3 +1,17 @@
+import { entryQuantity, closePlan, breakEvenPrice } from './trade-math.mjs';
+import { MARKETS } from './market.mjs';
+
+const marketFor = symbol => MARKETS.find(m => m.symbol === symbol) ??
+  { qtyStep: '0.00000001', minQty: '0.00000001', tickSize: '0.01', base: symbol };
+const part = (p, pct) => Number(closePlan({ sizeStr: String(p.size) }, marketFor(p.symbol), pct).qty);
+
+function protection(p) {
+  const levels = list => list.map(({ price, qty }) => ({ price, qty }));
+  const state = { sl: p.sl, tp: p.tp, partialSl: levels(p.stops), partialTp: levels(p.targets) };
+  p.changes.push({ at: Date.now(), ...state });
+  if (p.changes.length > 100) p.changes.shift();
+}
+
 // Pure local simulator. This module has no network, credentials or exchange adapter.
 export const STARTING_BALANCE = 10_000;
 export const FEE_RATE = 0.00055;
@@ -90,13 +104,13 @@ export class PaperAccount {
   order(symbol, side, usd, origin = null) {
     this.validateOrder(side, usd);
     const price = this.price(symbol);
-    return this.fill(symbol, side, round(usd / price), price, origin);
+    return this.fill(symbol, side, Number(entryQuantity(usd, price, marketFor(symbol).qtyStep)), price, origin);
   }
   limit(symbol, side, usd, price) {
     this.validateOrder(side, usd);
     if (!positive(price)) throw new Error('Zadej kladnou limitní cenu.');
     const mark = this.price(symbol);
-    const qty = round(usd / price);
+    const qty = Number(entryQuantity(usd, price, marketFor(symbol).qtyStep));
     if (qty <= 0) throw new Error('Zvolená velikost je příliš malá.');
     if (side === 'Buy' ? mark <= price : mark >= price) {
       this.fill(symbol, side, qty, mark);
@@ -137,7 +151,7 @@ export class PaperAccount {
       if (p && p.side !== side) {
         const closed = Math.min(qty, p.size);
         this.closeQty(p, closed, 'Protiobchod');
-        qty -= closed;
+        qty = round(qty - closed);
         p = this.positions.find((p) => p.symbol === symbol);
       }
       if (qty > 1e-10) {
@@ -152,16 +166,20 @@ export class PaperAccount {
           if (p.originKind !== nextKind || p.origin?.newsId !== origin?.newsId) p.originKind = 'mixed';
           p.origin ??= origin;
         } else {
-          this.positions.push({ symbol, side, size: qty, entry: price, leverage: this.leverage, tp: null, sl: null, stops: [], targets: [], entryFees: fee, origin, originKind:origin?.kind ?? 'manual' });
+          this.positions.push({ id: id(), opened: Date.now(), changes: [], symbol, side, size: qty, entry: price, leverage: this.leverage, tp: null, sl: null, stops: [], targets: [], entryFees: fee, origin, originKind:origin?.kind ?? 'manual' });
         }
       }
       return this.snapshot();
     } catch (e) { Object.assign(this, before); throw e; }
   }
-  close(symbol, pct = 100, reason = 'Ruční uzavření') {
+  close(symbol, pct = 100, reason = 'Ruční uzavření', expected, remainder = false) {
     if (!positive(pct) || pct > 100) throw new Error('Podíl musí být od 0 do 100 %.');
     const p = this.position(symbol);
-    this.closeQty(p, p.size * pct / 100, reason);
+    if (expected && (expected.id !== p.id || expected.side !== p.side || expected.entry !== p.entry ||
+      (remainder && pct === 100 ? p.size > expected.size : p.size !== expected.size))) {
+      throw new Error('Pozice se změnila. Otevři nabídku znovu.');
+    }
+    this.closeQty(p, part(p, pct), reason);
     return this.snapshot();
   }
   closeQty(p, qty, reason) {
@@ -169,22 +187,25 @@ export class PaperAccount {
     const exitFee = qty * exit * FEE_RATE, entryFee = p.entryFees * ratio;
     const gross = (exit - p.entry) * qty * (p.side === 'Buy' ? 1 : -1);
     this.balance = round(Math.max(0, this.balance + gross - exitFee));
-    this.closedPnl.unshift({ id: id(), time: Date.now(), symbol: p.symbol, direction: p.side === 'Buy' ? 'long' : 'short',
+    const time = Date.now();
+    this.closedPnl.unshift({ id: id(), time, opened: p.opened, closed: time, changes: copy(p.changes), symbol: p.symbol, direction: p.side === 'Buy' ? 'long' : 'short',
       qty, entry: p.entry, exit, leverage: p.leverage, pnl: round(gross - entryFee - exitFee), fee: round(entryFee + exitFee), reason, origin:p.origin, originKind:p.originKind });
     this.closedPnl = this.closedPnl.slice(0, 500);
     p.size = round(p.size - qty);
     p.entryFees -= entryFee;
     if (p.size <= 1e-10) this.positions = this.positions.filter((v) => v !== p);
     else {
+      const hadLevels = p.stops.length || p.targets.length || reason.startsWith('Částečný');
       // Reduce remaining stop quantities to the remaining position, nearest levels first.
       for (const field of ['stops', 'targets']) {
         let remaining = p.size;
         p[field] = p[field].map(s => {
           const qty = Math.min(s.qty, remaining);
-          remaining -= qty;
+          remaining = round(remaining - qty);
           return {...s, qty};
         }).filter(s => s.qty > 1e-10);
       }
+      if (hadLevels) protection(p);
     }
   }
   setLeverage(value) {
@@ -202,39 +223,54 @@ export class PaperAccount {
       throw new Error('Spouštěcí cena je na nesprávné straně aktuální ceny.');
     }
   }
-  tpsl(symbol, patch) {
+  tpsl(symbol, patch, expected) {
     const p = this.position(symbol);
+    if (expected && (expected.expectedSide !== p.side || p[Object.keys(patch)[0]] !== expected.expectedPrice)) {
+      throw new Error('Úroveň se změnila. Zkontroluj pozici.');
+    }
     for (const key of ['tp', 'sl']) if (patch[key] !== undefined && patch[key] !== null) this.validateTrigger(p, patch[key], key);
     for (const key of ['tp', 'sl']) if (patch[key] !== undefined) p[key] = patch[key];
     if (patch.sl !== undefined) p.stops = [];
     if (patch.tp !== undefined) p.targets = [];
+    protection(p);
   }
   split(symbol, { levels, expectedSide, expectedSize }) {
     const p = this.position(symbol);
     this.guardPosition(p, expectedSide, expectedSize);
     if (!Array.isArray(levels) || !levels.length || levels.length > 5 || levels.some((l) => !positive(Number(l.pct))) || Math.abs(levels.reduce((sum, l) => sum + Number(l.pct), 0) - 100) > 0.01) throw new Error('Zadej 1 až 5 úrovní s celkovým podílem 100 %.');
-    const stops = levels.map((l) => {
+    let left = Math.round(p.size * 1e8);
+    const stops = levels.map((l, i) => {
       const price = Number(l.triggerPrice ?? l.price);
       this.validateTrigger(p, price);
-      return { id: id(), price, qty: p.size * Number(l.pct) / 100, created: Date.now() };
+      const lots = i === levels.length - 1 ? left : Math.floor(Math.round(p.size * 1e8) * Number(l.pct) / 100);
+      if (lots < 1) throw new Error('Pro rozdělení je pozice příliš malá.');
+      left -= lots;
+      return { id: id(), price, qty: lots / 1e8, created: Date.now() };
     });
     p.sl = null;
     p.stops = stops;
+    protection(p);
   }
-  quickSl(symbol, price, pct, expectedSide, expectedSize) {
+  quickSl(symbol, price, pct, expectedSide, expectedSize, be) {
     const p = this.position(symbol);
     this.guardPosition(p, expectedSide, expectedSize);
     this.validateTrigger(p, price);
     if (![25, 50, 75, 100].includes(pct)) throw new Error('Neplatný podíl stop lossu.');
-    if (pct === 100) { p.sl = price; p.stops = []; return; }
-    const target = p.size * pct / 100;
+    if (be && (p.entry !== be.entry || p.sl !== be.sl || p.stops.length || pct !== 100 ||
+      price !== breakEvenPrice(p, marketFor(symbol).tickSize, be.fee) ||
+      (p.sl && (price - p.sl) * (p.side === 'Buy' ? 1 : -1) <= 0))) {
+      throw new Error('Pozice nebo ochrana se změnila. Zkontroluj stop loss.');
+    }
+    if (pct === 100) { p.sl = price; p.stops = []; protection(p); return; }
+    const target = part(p, pct);
     const others = p.sl ? [{ id: id(), price: p.sl, qty: p.size, created: Date.now() }] : p.stops;
-    let remaining = p.size - target;
+    let remaining = round(p.size - target);
     const retained = others.filter((s) => s.price !== price).sort((a, b) => p.side === 'Buy' ? b.price - a.price : a.price - b.price)
-      .map((s) => { const qty = Math.min(s.qty, remaining); remaining -= qty; return { ...s, qty }; }).filter((s) => s.qty > 1e-10);
+      .map((s) => { const qty = Math.min(s.qty, remaining); remaining = round(remaining - qty); return { ...s, qty }; }).filter((s) => s.qty > 1e-10);
     if (retained.length >= 5) throw new Error('Nejvýše pět stop úrovní. Uprav existující úroveň.');
     p.sl = null;
     p.stops = [{ id: id(), price, qty: target, created: Date.now() }, ...retained];
+    protection(p);
   }
   amendSl(symbol, stopId, price) {
     const p = this.position(symbol);
@@ -242,23 +278,25 @@ export class PaperAccount {
     const stop = p.stops.find((s) => s.id === stopId);
     if (!stop) throw new Error('Stop příkaz už není aktivní.');
     stop.price = price;
+    protection(p);
   }
   quickTp(symbol, price, pct, expectedSide, expectedSize) {
     const p = this.position(symbol);
     this.guardPosition(p, expectedSide, expectedSize);
     this.validateTrigger(p, price, 'tp');
     if (![25, 50, 75, 100].includes(pct)) throw new Error('Neplatný podíl take profitu.');
-    if (pct === 100) { p.tp = price; p.targets = []; return; }
-    const qty = p.size * pct / 100;
+    if (pct === 100) { p.tp = price; p.targets = []; protection(p); return; }
+    const qty = part(p, pct);
     const others = p.tp ? [{id:id(), price:p.tp, qty:p.size, created:Date.now()}] : p.targets;
-    let remaining = p.size - qty;
+    let remaining = round(p.size - qty);
     const kept = others.filter(s => s.price !== price)
       .sort((a,b) => p.side === 'Buy' ? a.price - b.price : b.price - a.price)
-      .map(s => {const size = Math.min(s.qty, remaining); remaining -= size; return {...s, qty:size};})
+      .map(s => {const size = Math.min(s.qty, remaining); remaining = round(remaining - size); return {...s, qty:size};})
       .filter(s => s.qty > 1e-10);
     if (kept.length >= 5) throw new Error('Nejvýše pět úrovní take profitu.');
     p.tp = null;
     p.targets = [{id:id(), price, qty, created:Date.now()}, ...kept];
+    protection(p);
   }
   amendTp(symbol, orderId, price) {
     const p = this.position(symbol);
@@ -266,14 +304,17 @@ export class PaperAccount {
     const target = p.targets.find(s => s.id === orderId);
     if (!target) throw new Error('Cíl už není aktivní.');
     target.price = price;
+    protection(p);
   }
   cancelTp(symbol, orderId) {
     const p = this.position(symbol);
     p.targets = p.targets.filter(s => s.id !== orderId);
+    protection(p);
   }
   cancelSl(symbol, stopId) {
     const p = this.position(symbol);
     p.stops = p.stops.filter((s) => s.id !== stopId);
+    protection(p);
   }
   alert(op, { symbol, price, alertId }) {
     if (op === 'clear') this.alerts = this.alerts.filter((a) => a.symbol !== symbol);

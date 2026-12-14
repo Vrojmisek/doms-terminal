@@ -5,6 +5,7 @@ import { amendSplitSl, amendSplitTp, cancelSplitSl, cancelSplitTp, setSplitSl, s
 import { fmtPct, fmtPrice, fmtUsd } from '../format.js';
 import {
   buildDialogLevels,
+  computeSlCoverage,
   fmtSharePct,
   getPositionSplitSls,
   getPositionSplitTps,
@@ -19,7 +20,7 @@ const css = (name) => getComputedStyle(document.documentElement).getPropertyValu
 
 /**
  * Open position drawn on the chart:
- *  - entry label: side, size and live PnL only, transparent to the mouse so the chart stays usable
+ *  - entry label: opens the position controls without placing an order
  *  - take profit / full stop loss / individual split stop loss lines: move by dragging
  * Everything else (TP/SL here, manage SL, cancel, close 25–100 %) is in the chart's right-click menu.
  */
@@ -34,7 +35,7 @@ function PositionContent({ chartRef, seriesRef, boxRef, symbol, theme }) {
   const market = useData((s) => s.marketsBySymbol?.[symbol] || s.markets.find((m) => m.symbol === symbol));
   const price = useData((s) => s.prices[symbol]?.[0]);
   const pending = useData((s) => s.pending);
-  const canTrade = useData((s) => s.connected && s.settings.hasKeys);
+  const canTrade = useData((s) => s.connected && s.settings.canTrade);
 
   const [drag, setDrag] = useState(null); // { kind: 'tp'|'sl'|'partial'|'partialTp', orderId?, price, sent? }
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -52,6 +53,8 @@ function PositionContent({ chartRef, seriesRef, boxRef, symbol, theme }) {
 
   const splitSls = useMemo(() => getPositionSplitSls(orders, position), [orders, position]);
   const splitTps = useMemo(() => getPositionSplitTps(orders, position), [orders, position]);
+  const coverage = computeSlCoverage(position, splitSls, market);
+  const covered = coverage.hasFullSl ? 100 : Math.min(100, Math.floor(coverage.coveragePct + 1e-8));
   const dialogLevels = useMemo(() => buildDialogLevels(position, splitSls, market), [position, splitSls, market]);
 
   const long = position?.side === 'Buy';
@@ -59,6 +62,32 @@ function PositionContent({ chartRef, seriesRef, boxRef, symbol, theme }) {
   const live = price ?? position?.mark;
   const pnlAt = (p, qty = position?.size || 0) => (position ? (p - position.entry) * qty * dir : 0);
   const pnl = position && Number.isFinite(live) ? pnlAt(live) : position?.pnl;
+  const fx = useUi(s=>s.chartEffects);
+  const fillAt = useData(s=>s.chartOrders[symbol]?.fillAt);
+  const pulseRef = useRef(null);
+  const pnlFx = useRef({ previous: pnl, at: 0 });
+  useEffect(() => {
+    const f = pnlFx.current;
+    const before = f.previous;
+    f.previous = pnl;
+    if (!fx || !Number.isFinite(before) || !Number.isFinite(pnl) ||
+        before.toFixed(2) === pnl.toFixed(2) || performance.now()-f.at < 950 ||
+        matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const color = pnl > before ? 'var(--long)' : 'var(--short)';
+    pills.entry.current?.querySelector('.pos-pnl')?.animate([
+      {backgroundColor:`color-mix(in srgb,${color} 24%,transparent)`},
+      {backgroundColor:'transparent'}
+    ], {duration:160, easing:'ease-out'});
+    f.at = performance.now();
+  },[pnl,fx]);
+  useEffect(() => {
+    if (!fx || !fillAt || Date.now()-fillAt > 1500 || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const y = seriesRef.current?.priceToCoordinate(values.current.entry);
+    if (!Number.isFinite(y) || !pulseRef.current) return;
+    pulseRef.current.style.top = y+'px';
+    pulseRef.current.animate([{opacity:0.9,transform:'scaleX(.15)'},{opacity:0,transform:'scaleX(1)'}],
+      {duration:180,easing:'ease-out'});
+  },[fillAt,fx,seriesRef]);
   const margin = position ? (position.entry * position.size) / (position.leverage || 1) : 0;
   const tpPrice = drag?.kind === 'tp' ? drag.price : position?.tp;
   const slPrice = drag?.kind === 'sl' ? drag.price : position?.sl;
@@ -343,7 +372,7 @@ function PositionContent({ chartRef, seriesRef, boxRef, symbol, theme }) {
     setDrag(null);
     setDialogOpen(false);
     setDialogError('');
-  }, [symbol]);
+  }, [symbol, position?.side, position?.sizeStr, position?.entry]);
 
   if (!position) return null;
 
@@ -396,12 +425,19 @@ function PositionContent({ chartRef, seriesRef, boxRef, symbol, theme }) {
     boxRef.current?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: e.clientX, clientY: e.clientY }));
   };
 
+  const showManagement = (event) => {
+    event.stopPropagation();
+    boxRef.current?.dispatchEvent(new CustomEvent('chart:manage-position', {
+      detail: { trigger: event.currentTarget, price: position.entry },
+    }));
+  };
+
   // Plain render function (not a component) so the pill keeps its DOM node between renders.
   const level = (kind, value) => {
     const est = pnlAt(value);
     const busy = Boolean(pending[`${symbol}:tpsl:${kind}`]) || (kind === 'sl' ? splitBusy : splitTpBusy);
     return (
-      <div key={kind} ref={pills[kind]} className={`pos-pill level ${kind} ${busy ? 'busy' : ''}`} onContextMenu={forwardMenu}>
+      <div key={kind} ref={pills[kind]} className={`pos-pill level ${kind} ${drag?.kind === kind ? 'dragging' : ''} ${busy ? 'busy' : ''}`} onContextMenu={forwardMenu}>
         <TradeLineGrip {...grip(kind, null, busy)} label={`${kind.toUpperCase()} ${fmtPrice(value)}`}>
           <b>{kind.toUpperCase()}</b> {fmtPrice(value)}
           <span className={est >= 0 ? 'up' : 'down'}>{fmtUsd(est)}</span>
@@ -413,15 +449,20 @@ function PositionContent({ chartRef, seriesRef, boxRef, symbol, theme }) {
   return (
     <>
       <div className="pos-layer" ref={layerRef}>
+        <span aria-hidden="true" ref={pulseRef} className={`entry-pulse ${long ? 'long' : 'short'}`} />
         <svg className={`pos-entry-link ${long ? 'long' : 'short'}`} aria-hidden="true"><path ref={entryConnector} /></svg>
-        <div ref={pills.entry} className={`pos-pill entry ${long ? 'long' : 'short'}`} title={`Pozice · vstup ${fmtPrice(position.entry)} · pravé tlačítko v grafu pro TP, SL a zavření`}>
+        <button type="button" ref={pills.entry} className={`pos-pill entry ${long ? 'long' : 'short'}`}
+          title={`Spravovat pozici · vstup ${fmtPrice(position.entry)} · SL kryje ${covered} %`}
+          aria-label={`Spravovat ${symbol} · ${position.sizeStr} · SL kryje ${covered} %`}
+          onClick={showManagement} onContextMenu={forwardMenu}>
           <span className="pos-side">{long ? 'LONG' : 'SHORT'}</span>
           <span className="pos-size">{position.sizeStr}</span>
           <span className={`pos-pnl ${pnl >= 0 ? 'up' : 'down'}`}>
             {fmtUsd(pnl)}
             <small>{margin ? fmtPct((pnl / margin) * 100) : ''}</small>
           </span>
-        </div>
+          <span className={`pos-coverage ${covered < 100 ? 'uncovered' : ''}`}>SL {covered}%</span>
+        </button>
         {tpPrice ? level('tp', tpPrice) : null}
         {shownSplitTps.map((o, idx) => {
           const isBusy = Boolean(pending[`${symbol}:tp:${o.orderId}`]) || splitTpBusy;
@@ -467,6 +508,10 @@ function PositionContent({ chartRef, seriesRef, boxRef, symbol, theme }) {
           );
         })}
       </div>
+      {drag && !drag.sent && live > 0 && (() => {
+        const part = [...splitSls, ...splitTps].find(o => o.orderId === drag.orderId);
+        return <div className="drag-impact">{fmtPrice(drag.price)} · {fmtPct((drag.price / live - 1) * 100)} od ceny · odhad PnL {fmtUsd(pnlAt(drag.price, part?.qtyNum))}</div>;
+      })()}
       <StopLossDialog
         open={dialogOpen}
         onOpenChange={handleDialogOpenChange}

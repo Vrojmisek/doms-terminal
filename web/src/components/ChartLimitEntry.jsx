@@ -1,24 +1,30 @@
 import React, { useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
-import { useData } from '../store.js';
+import { fmtSize } from '../format.js';
+import { sizesFor, useUi, useData } from '../store.js';
 import { placeChartLimit } from '../server.js';
 import { fmtTickPrice } from '../splitSl.js';
 
 export function ChartLimitEntry({ entry, triggerRef, onClose }) {
   const { symbol, price, tickSize, x, y } = entry;
+  const sizes = useUi(s => sizesFor(s, symbol));
   const connected = useData((s) => s.connected);
-  const { hasKeys, maxOrderUsd } = useData((s) => s.settings);
+  const market = useData(s => s.marketsBySymbol[symbol]);
+  const actual = useData(s => s.positions.find(p => p.symbol === symbol)?.leverage);
+  const age = useData(s => s.metrics.quoteAge?.[symbol]);
+  const { canTrade, maxOrderUsd, leverage } = useData((s) => s.settings);
   const [amount, setAmount] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const amountRef = useRef(null);
   const sending = useRef(false);
+  const target = Math.min(leverage, market?.maxLeverage ?? Infinity);
   const cap = maxOrderUsd;
   const input = amount.trim().replace(',', '.');
   const usd = /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(input) ? Number(input) : NaN;
   const invalid = !!input && (!Number.isFinite(usd) || usd <= 0 || usd > cap);
-  const disabled = busy || !connected || !hasKeys || !input || invalid;
+  const disabled = busy || !connected || !canTrade || !input || invalid;
 
   const send = async (side) => {
     if (disabled || sending.current) return;
@@ -52,7 +58,7 @@ export function ChartLimitEntry({ entry, triggerRef, onClose }) {
           onPointerDownOutside={blockWhileSending}
         >
           <div className="limit-entry-head">
-            <Dialog.Title>Virtuální limitní vstup</Dialog.Title>
+            <Dialog.Title>Virtuální limitní vstup · GTC</Dialog.Title>
             <Dialog.Close asChild>
               <button type="button" className="icon-button" disabled={busy} aria-label="Zavřít formulář"><X size={15} /></button>
             </Dialog.Close>
@@ -61,7 +67,11 @@ export function ChartLimitEntry({ entry, triggerRef, onClose }) {
             <span>{symbol}</span>
             <strong>{fmtTickPrice(price, tickSize)} <small>USD</small></strong>
           </div>
-          <Dialog.Description>Příkaz čeká v této kartě, dokud veřejná cena nedosáhne zadaného limitu. Při dosažení limitu se vyplní virtuálně.</Dialog.Description>
+          <div className="limit-context">
+            <span>Páka {actual ? `pozice ${actual}×` : 'účtu ' + leverage + '×'} · cíl {target}×</span>
+            <span className={age == null || age > 10000 ? 'stale' : ''}>{age == null ? 'Cena neověřena' : `Cena před ${Math.floor(age/1000)} s`}</span>
+          </div>
+          <Dialog.Description>Příkaz se může vyplnit hned. Zbytek zůstane čekat na zadaném limitu.</Dialog.Description>
           <label className="limit-entry-amount">
             Velikost příkazu (USD)
             <input
@@ -76,12 +86,18 @@ export function ChartLimitEntry({ entry, triggerRef, onClose }) {
               aria-invalid={invalid || undefined}
             />
           </label>
+          <div className="limit-presets" aria-label="Rychlá velikost v USD">
+            {sizes.map((usd,i) => <button key={i} type="button" aria-pressed={usd === Number(input)}
+              disabled={busy || usd > cap} onClick={() => { setAmount(String(usd)); setError(''); amountRef.current?.focus(); }}>
+              {fmtSize(usd)}
+            </button>)}
+          </div>
           <div className="limit-entry-actions" aria-busy={busy}>
             <button type="button" className="limit-entry-long" disabled={disabled} onClick={() => send('Buy')}>Zadat Long</button>
             <button type="button" className="limit-entry-short" disabled={disabled} onClick={() => send('Sell')}>Zadat Short</button>
           </div>
-          {!connected && <div role="status">Server je odpojený.</div>}
-          {connected && !hasKeys && <div role="status">Čekám na aktuální veřejné ceny.</div>}
+          {!connected && <div role="status">Data nejsou dostupná.</div>}
+          {connected && !canTrade && <div role="status">Čekám na aktuální cenu.</div>}
           {invalid && <div role="status">Zadej kladnou částku do {cap} USD.</div>}
           {busy && <div role="status">Odesílám příkaz…</div>}
           {error && <div role="alert">{error}</div>}

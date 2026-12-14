@@ -478,12 +478,11 @@ export function SpaghettiView({ standalone = false, onClose }) {
 
   // Live price updates from the store's batched prices map (zero extra WS subscriptions).
   useEffect(() => {
-    let lastTick = 0;
-    const unsub = useData.subscribe((state, prev) => {
-      if (state.prices === prev.prices) return;
+    let timer = null;
+    const update = () => {
+      timer = null;
+      const state = useData.getState();
       const now = Date.now();
-      if (now - lastTick < 450) return;
-      lastTick = now;
 
       const syms = symbolsRef.current;
       const raw = rawBarsRef.current;
@@ -541,8 +540,13 @@ export function SpaghettiView({ standalone = false, onClose }) {
         setLastValues(nextLast);
         requestAnimationFrame(recomputeLabelPositions);
       }
+    };
+    const unsub = useData.subscribe((state, prev) => {
+      if (timer != null) return;
+      if (state.prices === prev.prices) return;
+      timer = setTimeout(update, 120);
     });
-    return unsub;
+    return () => { clearTimeout(timer); unsub(); };
   }, [recomputeLabelPositions]);
 
   // Sorted ranking strip (strongest -> weakest for current visible window).

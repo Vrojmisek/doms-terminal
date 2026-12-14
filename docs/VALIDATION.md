@@ -1,5 +1,12 @@
 # Validation — 2026-12-06
 
+## 2026-12-14 · interface sync with 0.3.0
+
+- Tested lot rounding, break-even fees, protection history, position identity, local-day giveback and grouped candle markers. Public history now supports a bounded first page of 1,000 bars.
+- Browser checks cover chart management, partial exits, limit presets, journal candles and per-exit reviews. A sentinel note must stay out of browser storage, requests and the JSON download.
+- Live smoke check with public AAPL quotes and candles covered the headline marker, feed selection, journal entry and exit chart and 390 px journal layout. Only simulated orders were used.
+- The demo keeps the trading journal in memory and summarises plan ratings locally. Private persistence and remote coaching are excluded.
+
 ## 2026-12-10 · interface sync with 0.1.44
 
 - Ported from the private 0.1.27–0.1.44 interface: draggable TP/SL and limit lines with double-click cancel, today's PnL pill and optional discipline reminders, last-order feedback in the status bar, equity market mood, per-cell watchlist intervals with drag/zoom, type-to-replace and alert chimes, the relative-strength ("Síla") overlay and pop-out window, deeper chart history with scroll-back paging, and the event-driven chart overlay performance work. Not ported because they depend on private integrations: exchange monitors, equity floor guard, momentum/liquidation followers, login/PIN, crypto logos, the OpenAI PnL export and sub-minute intervals.

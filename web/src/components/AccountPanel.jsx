@@ -2,7 +2,8 @@ import React from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
 import { X } from 'lucide-react';
 import { useData, useUi } from '../store.js';
-import { cancelOrder, closePosition, removeAlert } from '../server.js';
+import { closePlan } from '../demo/trade-math.mjs';
+import { cancelOrder, closeBusy, closePosition, removeAlert } from '../server.js';
 import { baseOf, fmtCloseAction, fmtPct, fmtPrice, fmtUsd } from '../format.js';
 import { PnlSummary } from './PnlDashboard.jsx';
 
@@ -32,10 +33,10 @@ function PositionsTab() {
   const slippage = useUi((s) => s.slippage);
   const positions = useData((s) => s.positions);
   const syncState = useData((s) => s.positionSync.state);
-  if (syncState !== 'ok') return <div className="empty" role="status">{syncState === 'error' ? 'Pozice se nepodařilo ověřit na Bybitu. Automaticky zkouším znovu.' : 'Ověřuji aktuální pozice na Bybitu…'}</div>;
+  if (syncState !== 'ok') return <div className="empty" role="status">{syncState === 'error' ? 'Virtuální pozice nejsou dostupné.' : 'Načítám virtuální pozice…'}</div>;
   if (!positions.length) return <Empty>Žádné otevřené pozice. Long nebo Short u zprávy nebo grafu ji otevře.</Empty>;
   return (
-    <table className="table">
+    <table className="table positions-table">
       <thead>
         <tr>
           <th>Akcie</th>
@@ -62,7 +63,15 @@ function PositionsTab() {
 
 const PositionRow = React.memo(function PositionRow({ p, orderType, slippage }) {
   const price = useData((s) => s.prices[p.symbol]?.[0]) ?? p.mark;
-  const closeBusy = useData((s) => [25, 50, 75, 100].map((pct) => (s.pending[`${p.symbol}:close:${pct}`] ? 1 : 0)).join(''));
+  const busy = useData(s => closeBusy(s, p.symbol));
+  const market = useData(s => s.marketsBySymbol[p.symbol]);
+  const actions = React.useMemo(() => [25, 50, 75, 100].map(pct => {
+    try {
+      const plan = closePlan(p, market, pct);
+      const label = fmtCloseAction(pct, orderType, slippage);
+      return { pct, title: `${label} · ${plan.qty} ${baseOf(p.symbol)} · zbude ${plan.remaining}` };
+    } catch (e) { return { pct, title: e.message, invalid: true }; }
+  }), [p.sizeStr, p.symbol, market, orderType, slippage]);
   const dir = p.side === 'Buy' ? 1 : -1;
   const pnl = Number.isFinite(price) ? (price - p.entry) * p.size * dir : p.pnl;
   const margin = (p.entry * p.size) / (p.leverage || 1);
@@ -90,10 +99,9 @@ const PositionRow = React.memo(function PositionRow({ p, orderType, slippage }) 
       </td>
       <td className="num">
         <span className="close-pcts">
-          {[25, 50, 75, 100].map((pct, k) => {
-            const busy = closeBusy[k] === '1';
+          {actions.map(({ pct, title, invalid }) => {
             return (
-              <button key={pct} className="ghost-button" disabled={busy} onClick={() => closePosition(p.symbol, pct)} title={fmtCloseAction(pct, orderType, slippage)} aria-label={fmtCloseAction(pct, orderType, slippage)}>
+              <button key={pct} className="ghost-button" disabled={busy || invalid} onClick={() => closePosition(p.symbol, pct, false, p)} title={title} aria-label={title}>
                 {busy ? '…' : `${pct}%`}
               </button>
             );

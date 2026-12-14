@@ -24,13 +24,23 @@ function shuffled(indices) {
 const emit = (m) => { for (const fn of listeners) fn(m); };
 const patchDemo = (patch) => useData.setState((s) => ({ demo: { ...s.demo, ...patch } }));
 const setTradeable = (canTrade) => useData.setState(s => (s.settings.canTrade === canTrade ? s : { settings: { ...s.settings, canTrade, hasKeys: canTrade } }));
+// Paper mutations finish synchronously. Block exits while the quote is stale.
+export const closeBusy = (state) => !state.settings.canTrade;
 const sync = () => {
   const { leverage, ...snapshot } = account.snapshot();
-  useData.setState((s) => ({ ...snapshot, settings: { ...s.settings, leverage } }));
+  useData.setState((s) => ({ ...snapshot,
+    closedPnl: snapshot.closedPnl[0]?.id === s.closedPnl[0]?.id ? s.closedPnl : snapshot.closedPnl,
+    reviews: snapshot.closedPnl.length === 500 && snapshot.closedPnl[0]?.id !== s.closedPnl[0]?.id
+      ? Object.fromEntries(snapshot.closedPnl.filter(t => s.reviews[t.id]).map(t => [t.id, s.reviews[t.id]])) : s.reviews,
+    settings: { ...s.settings, leverage } }));
 };
 function setPrices(prices) {
+  const pending = [...account.limits];
   const hits = account.updatePrices(Object.fromEntries(Object.entries(prices).map(([k, v]) => [k, v[0]])));
   useData.setState({ prices });
+  for (const limit of pending) {
+    if (!account.limits.includes(limit)) recordOrder({ ...limit, kind: 'open', limitPrice: limit.price }, { ok: true });
+  }
   for (const a of hits) toast.info(`Virtuální alert: ${a.symbol} na ${a.price}`);
   sync();
   useData.setState(s=>({news:s.news.map(n=>(n.symbols||[]).some(symbol=>n.prices?.[symbol]==null && prices[symbol])?{...n,prices:Object.fromEntries((n.symbols||[]).map(symbol=>[symbol,n.prices?.[symbol]??prices[symbol]?.[0]]))}:n)}));
@@ -81,7 +91,9 @@ export function connect() {
   applyWatchlist(useUi.getState().watchlist);
   const freshness = () => {
     const data=useData.getState();
-    if (!data.demo.pricesAt || Date.now()-data.demo.pricesAt>15000) {
+    const age = data.demo.pricesAt ? Math.abs(Date.now() - data.demo.pricesAt) : null;
+    useData.setState({ metrics: { ...data.metrics, quoteAge: Object.fromEntries(MARKETS.map(m => [m.symbol, age])) } });
+    if (age == null || age > 10_000) {
       setTradeable(false);
       if (data.demo.pricesAt) patchDemo({market:'stale'});
     }
@@ -90,7 +102,7 @@ export function connect() {
     try {
       const data=await (await get('/api/tickers',signal)).json();
       if (gen!==generation) return;
-      if (data.mode!=='live-equity-perps' || !Number.isFinite(data.at) || Math.abs(Date.now()-data.at)>15000 || MARKETS.some(m=>!Number.isFinite(data.prices?.[m.symbol]?.[0]) || data.prices[m.symbol][0]<=0)) throw new Error('Invalid public quotes');
+      if (data.mode!=='live-equity-perps' || !Number.isFinite(data.at) || Math.abs(Date.now()-data.at)>10_000 || MARKETS.some(m=>!Number.isFinite(data.prices?.[m.symbol]?.[0]) || data.prices[m.symbol][0]<=0)) throw new Error('Invalid public quotes');
       setPrices(Object.fromEntries(MARKETS.map(m=>[m.symbol,data.prices[m.symbol]])));
       useData.setState({ funding: Object.fromEntries(MARKETS.flatMap(({ symbol }) => Number.isFinite(data.funding?.[symbol]) ? [[symbol, data.funding[symbol]]] : [])) });
       if (data.volume && typeof data.volume === 'object') {
@@ -99,6 +111,7 @@ export function connect() {
       }
       patchDemo({market:'live',pricesAt:data.at});
       setTradeable(true);
+      freshness();
     } catch { if (!signal.aborted && gen===generation) { freshness(); if (!useData.getState().demo.pricesAt) patchDemo({market:'unavailable'}); } }
     finally { if (running && gen===generation) priceTimer=setTimeout(quotes,5000); }
   };
@@ -156,7 +169,7 @@ const optimisticKey = (msg) => msg.t === 'order' ? `${msg.symbol}:${msg.side}:${
 function mutate(action, message = 'Virtuální příkaz proveden.', needsQuote = true) {
   try {
     const s = useData.getState();
-    if (needsQuote && (!s.settings.canTrade || !s.demo.pricesAt || Date.now() - s.demo.pricesAt > 15_000)) throw new Error('Živá data nejsou aktuální. Počkej na obnovení připojení.');
+    if (needsQuote && (!s.settings.canTrade || !s.demo.pricesAt || Math.abs(Date.now() - s.demo.pricesAt) > 10_000)) throw new Error('Živá data nejsou aktuální. Počkej na obnovení připojení.');
     const result = action(); sync();
     if (message) toast.success(message);
     return { ok: true, result };
@@ -164,9 +177,10 @@ function mutate(action, message = 'Virtuální příkaz proveden.', needsQuote =
 }
 /** Same shape as the live terminal's confirmed order outcome, shown in the status bar. */
 function recordOrder(order, outcome) {
-  useData.setState({ latestOrder: outcome.ok
-    ? { ...order, phase: outcome.result === 'pending' ? 'working' : 'filled' }
-    : { ...order, phase: 'rejected', reason: outcome.msg } });
+  const phase = !outcome.ok ? 'rejected' : outcome.result === 'pending' ? 'working'
+    : outcome.result === 'cancelled' ? 'cancelled' : 'filled';
+  const latestOrder = { ...order, phase, reason: outcome.msg, fillAt: phase === 'filled' ? Date.now() : null };
+  useData.setState(s => ({ latestOrder, chartOrders: { ...s.chartOrders, [order.symbol]: latestOrder } }));
   return outcome;
 }
 export function send(msg) {
@@ -180,7 +194,7 @@ export function subscribe(fn) { listeners.add(fn); return () => listeners.delete
 /** Public candles. `end` (unix s) pages back to older bars; `recent` returns only the newest few. */
 export async function loadHistory(symbol, interval, signal, { end, recent } = {}) {
   if (!MARKETS.some((m) => m.symbol === symbol) || !INTERVAL_SECONDS[interval]) throw new Error('Nepodporovaný pár nebo interval.');
-  const extra = Number.isSafeInteger(end) ? `&end=${end}` : recent === 'watch' ? '&recent=watch' : recent ? '&recent=1' : '';
+  const extra = Number.isSafeInteger(end) ? `&end=${end}` : recent === 'first' ? '&recent=first' : recent === 'watch' ? '&recent=watch' : recent ? '&recent=1' : '';
   const data = await (await get(`/api/kline?symbol=${encodeURIComponent(symbol)}&interval=${encodeURIComponent(interval)}${extra}`,signal)).json();
   if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
   if (!Array.isArray(data) || (!data.length && extra !== `&end=${end}`)) throw new Error('Veřejná historie není dostupná.');
@@ -261,41 +275,43 @@ export function resetDemo() {
   account.reset();
   account.updatePrices(Object.fromEntries(Object.entries(prices).map(([k, v]) => [k, v[0]])));
   sync();
-  useData.setState({ latestOrder: null });
+  useData.setState({ latestOrder: null, reviews: {}, chartOrders: {} });
   toast.success('Nový virtuální účet: 10 000 USD.');
 }
 export const order = (symbol, side, usd = useUi.getState().size, newsId = null) => {
   const qtyUsd = Number(usd);
   return recordOrder({ kind: 'open', symbol, side, orderQty: `$${qtyUsd}` }, mutate(() => {
     const item = newsId && useData.getState().news.find(n => n.id === newsId && n.symbols.includes(symbol));
-    const origin = item ? { kind: item.kind === 'watchlist' ? 'watchlist' : 'news', newsId, title: item.title, source: item.source, time: item.time } : null;
+    const origin = item ? { kind: item.kind === 'watchlist' ? 'watchlist' : 'news', newsId, title: item.title, source: item.source, time: item.time, at: item.time, reactionMs: Math.max(0, Date.now() - item.time) } : null;
     account.order(symbol, side, qtyUsd, origin);
   }));
 };
 export const placeChartLimit = (symbol, side, usd, price) =>
   Promise.resolve(recordOrder({ kind: 'open', symbol, side, orderQty: `$${usd}`, limitPrice: price },
     mutate(() => account.limit(symbol, side, usd, price), 'Virtuální limitní příkaz přijat.')));
-export const closePosition = (symbol, pct = 100) => {
+export const closePosition = (symbol, pct = 100, remainder = false, expected) => {
   const side = useData.getState().positions.find(p => p.symbol === symbol)?.side === 'Buy' ? 'Sell' : 'Buy';
-  return recordOrder({ kind: 'close', symbol, side, orderQty: `${pct} %` }, mutate(() => account.close(symbol, pct)));
+  return recordOrder({ kind: 'close', symbol, side, orderQty: `${pct} %` }, mutate(() => account.close(symbol, pct, undefined, expected, remainder)));
 };
-export const setTpSl = (symbol, patch) => Promise.resolve(mutate(() => account.tpsl(symbol, patch)));
+export const setTpSl = (symbol, patch, expected) => Promise.resolve(mutate(() => account.tpsl(symbol, patch, expected)));
 export const setSplitSl = (symbol, plan) => Promise.resolve(mutate(() => account.split(symbol, plan)));
-export const setQuickSl = (symbol, triggerPrice, pct, position) => Promise.resolve(mutate(() => account.quickSl(symbol, triggerPrice, pct, position.side, position.sizeStr)));
+export const setQuickSl = (symbol, triggerPrice, pct, position, be) => Promise.resolve(mutate(() => account.quickSl(symbol, triggerPrice, pct, position.side, position.sizeStr, be)));
 export const amendSplitSl = (symbol, orderId, triggerPrice) => Promise.resolve(mutate(() => account.amendSl(symbol, orderId, triggerPrice)));
 export const cancelSplitSl = (symbol, orderId) => Promise.resolve(mutate(() => account.cancelSl(symbol, orderId), null, false));
 export const setQuickTp = (symbol, triggerPrice, pct, position) => Promise.resolve(mutate(() => account.quickTp(symbol, triggerPrice, pct, position.side, position.sizeStr)));
 export const amendSplitTp = (symbol, orderId, triggerPrice) => Promise.resolve(mutate(() => account.amendTp(symbol, orderId, triggerPrice)));
 export const cancelSplitTp = (symbol, orderId) => Promise.resolve(mutate(() => account.cancelTp(symbol, orderId), null, false));
 export const cancelOrder = (o) => {
-  if (o.type === 'Limit') return mutate(() => account.cancelLimit(o.orderId), 'Virtuální limit zrušen.', false);
+  if (o.type === 'Limit') return changeChartLimit(o, null);
   if (o.stopType === 'PartialTakeProfit') return cancelSplitTp(o.symbol, o.orderId);
   return cancelSplitSl(o.symbol, o.orderId);
 };
 /** Drag a resting limit to a new price, or cancel it with `null` (double-click / Delete on its line). */
-export const changeChartLimit = (o, price) => Promise.resolve(price === null
-  ? mutate(() => account.cancelLimit(o.orderId), 'Virtuální limit zrušen.', false)
-  : mutate(() => account.amendLimit(o.orderId, price, o.price), 'Virtuální limit přesunut.'));
+export const changeChartLimit = (o, price) => Promise.resolve(recordOrder(
+  { kind: 'open', symbol: o.symbol, side: o.side, qty: o.qty, limitPrice: price ?? o.price },
+  price === null
+    ? mutate(() => { account.cancelLimit(o.orderId); return 'cancelled'; }, 'Virtuální limit zrušen.', false)
+    : mutate(() => account.amendLimit(o.orderId, price, o.price), 'Virtuální limit přesunut.')));
 export const addAlert = (symbol, price) => mutate(() => account.alert('add', { symbol, price }), 'Virtuální alert přidán.');
 export const moveAlert = (a, price) => mutate(() => account.alert('move', { symbol: a.symbol, alertId: a.id, price }), null);
 export const removeAlert = (a) => mutate(() => account.alert('remove', { symbol: a.symbol, alertId: a.id }), null);

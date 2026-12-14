@@ -111,7 +111,7 @@ function SlippageInput({ value, onChange }) {
 
 const DAILY_LOSS_PRESETS = [0, 50, 100, 250, 500];
 
-function DailyLossInput({ value, onChange }) {
+function DailyLossInput({ value, onChange, label = "Vlastní denní limit ztráty v USD" }) {
   const [draft, setDraft] = React.useState(value > 0 ? String(value) : '');
   React.useEffect(() => setDraft(value > 0 ? String(value) : ''), [value]);
   const commit = () => {
@@ -139,7 +139,7 @@ function DailyLossInput({ value, onChange }) {
           onChange={(e) => setDraft(e.target.value.replace(/[^0-9]/g, ''))}
           onBlur={commit}
           onKeyDown={(e) => e.key === 'Enter' && commit()}
-          aria-label="Vlastní denní limit ztráty v USD"
+          aria-label={label}
         />
       </span>
     </div>
@@ -152,6 +152,9 @@ function TradingTab() {
   const sound = useUi((s) => s.sound);
   const orderType = useUi((s) => s.orderType);
   const showTodayPill = useUi((s) => s.showTodayPill);
+  const fee = useUi(s => s.breakEvenFee);
+  const effects = useUi(s => s.chartEffects);
+  const givebackWarn = useUi(s => s.givebackWarn);
   const dailyLossLimit = useUi((s) => s.dailyLossLimit);
   const lossStreakWarn = useUi((s) => s.lossStreakWarn);
   const cooldownMin = useUi((s) => s.cooldownMin);
@@ -210,6 +213,18 @@ function TradingTab() {
             <SlippageInput value={slippage} onChange={(v) => setPref({ slippage: v })} />
           </Row>
         )}
+        <Row label="Poplatek pro posun SL na vstup" hint="BE počítá s touto sazbou za vstup i výstup. Zadej procento za jednu stranu. Nula použije vstup bez poplatků. Odhad nezahrnuje financování ani skluz.">
+          <div className="slippage"><input className="input" type="number" step="0.001" min="0" max="1" defaultValue={fee}
+            aria-label="Odhad poplatku za jednu stranu v procentech"
+            onBlur={event => {
+              const value = Number(event.target.value);
+              if (Number.isFinite(value) && value >= 0 && value <= 1) setPref({ breakEvenFee: value });
+              else event.target.value = String(fee);
+            }} /> %</div>
+        </Row>
+        <Row label="Jemné efekty grafů" hint="Zvýrazní změnu páru, potvrzené plnění, posouvání SL/TP a změnu PnL. Respektuje omezení pohybu v systému.">
+          <Toggle checked={effects} onChange={v => setPref({chartEffects:v})} label="Jemné efekty grafů" />
+        </Row>
         <Row label="Zvuk nové zprávy" hint="Vypnutím ztlumíš i zvuk watchlistu. Virtuální cenové alerty se ukazují jako oznámení.">
           <Toggle checked={sound} onChange={setNewsSound} label="Zvuk nové zprávy" />
         </Row>
@@ -227,6 +242,9 @@ function TradingTab() {
         </Row>
         <Row label="Měkký denní limit ztráty" hint="Při překročení zobrazí varovnou lištu (0 = vypnuto)">
           <DailyLossInput value={dailyLossLimit} onChange={(v) => setPref({ dailyLossLimit: v, disciplineDismissedKey: '' })} />
+        </Row>
+        <Row label="Pokles z denního zisku" hint="Upozorní na pokles čistého realizovaného PnL od dnešního kladného maxima v USD. Od půlnoci počítá znovu. Nula upozornění vypne.">
+          <DailyLossInput label="Pokles od denního maxima v USD" value={givebackWarn} onChange={v => setPref({ givebackWarn:v, disciplineDismissedKey:'' })} />
         </Row>
         <Row label="Varování po sérii ztrát" hint="Počítají se po sobě jdoucí ztrátové obchody od půlnoci">
           <select

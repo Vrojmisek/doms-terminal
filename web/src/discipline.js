@@ -8,12 +8,12 @@ export function startOfLocalDay(nowMs = Date.now()) {
 }
 
 /**
- * Computes today's closed-trade performance from Bybit's `closedPnl` list (newest first).
+ * Computes today's closed-trade performance from the simulator's `closedPnl` list (newest first).
  * Only trades closed since local midnight count toward today's PnL, win rate, and streak.
  */
 export function computeTodayStats(closedPnl, nowMs = Date.now()) {
   if (!Array.isArray(closedPnl) || !closedPnl.length) {
-    return { pnl: 0, trades: 0, wins: 0, losses: 0, winRate: null, lossStreak: 0, lastLossAt: null, key: '0:0' };
+    return { peak: 0, giveback: 0, pnl: 0, trades: 0, wins: 0, losses: 0, winRate: null, lossStreak: 0, lastLossAt: null, key: '0:0' };
   }
   const dayStart = startOfLocalDay(nowMs);
   const today = [];
@@ -23,7 +23,7 @@ export function computeTodayStats(closedPnl, nowMs = Date.now()) {
     today.push(row);
   }
   if (!today.length) {
-    return { pnl: 0, trades: 0, wins: 0, losses: 0, winRate: null, lossStreak: 0, lastLossAt: null, key: '0:0' };
+    return { peak: 0, giveback: 0, pnl: 0, trades: 0, wins: 0, losses: 0, winRate: null, lossStreak: 0, lastLossAt: null, key: '0:0' };
   }
   // Ensure newest first even if input wasn't pre-sorted.
   today.sort((a, b) => b.time - a.time);
@@ -37,6 +37,11 @@ export function computeTodayStats(closedPnl, nowMs = Date.now()) {
     else if (t.pnl < 0) losses += 1;
   }
 
+  let peak = 0, running = 0;
+  for (let i=today.length-1;i>=0;i--) {
+    running += today[i].pnl;
+    peak = Math.max(peak, running);
+  }
   let lossStreak = 0;
   let lastLossAt = null;
   for (const t of today) {
@@ -52,6 +57,8 @@ export function computeTodayStats(closedPnl, nowMs = Date.now()) {
   const winRate = trades > 0 ? (wins / trades) * 100 : null;
   return {
     pnl: Math.round(pnl * 100) / 100,
+    peak: Math.round(peak * 100) / 100,
+    giveback: peak > 0 ? Math.round((peak-pnl)*100)/100 : 0,
     trades,
     wins,
     losses,
@@ -67,7 +74,7 @@ export function computeTodayStats(closedPnl, nowMs = Date.now()) {
  */
 export function evaluateDiscipline(
   stats,
-  { dailyLossLimit = 0, lossStreakWarn = 3, cooldownMin = 0 } = {},
+  { givebackWarn = 0, dailyLossLimit = 0, lossStreakWarn = 3, cooldownMin = 0 } = {},
   nowMs = Date.now(),
   dismissedKey = '',
 ) {
@@ -77,7 +84,8 @@ export function evaluateDiscipline(
 
   const dailyHit = limit > 0 && stats.pnl <= -limit;
   const streakHit = streakLimit > 0 && stats.lossStreak >= streakLimit;
-  const alert = dailyHit || streakHit;
+  const givebackHit = givebackWarn > 0 && stats.peak > 0 && stats.giveback >= givebackWarn;
+  const alert = dailyHit || streakHit || givebackHit;
   const dismissed = Boolean(dismissedKey && dismissedKey === stats.key);
 
   const cooldownUntil = alert && cooldown > 0 && stats.lastLossAt ? stats.lastLossAt + cooldown * 60_000 : 0;
@@ -85,11 +93,13 @@ export function evaluateDiscipline(
   const cooldownActive = cooldownRemainingSec > 0;
 
   const reasons = [];
+  if (givebackHit) reasons.push(`realizované PnL kleslo z dnešního maxima +${stats.peak.toLocaleString('cs-CZ')} o ${stats.giveback.toLocaleString('cs-CZ')} USD`);
   if (dailyHit) reasons.push(`denní ztráta překročila limit −$${Math.round(limit)}`);
   if (streakHit) reasons.push(`${stats.lossStreak} ztrátové obchody v řadě`);
 
   return {
     dailyHit,
+    givebackHit,
     streakHit,
     alert,
     showBanner: alert && !dismissed,

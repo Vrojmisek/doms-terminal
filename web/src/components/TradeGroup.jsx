@@ -7,15 +7,19 @@ import { baseOf, fmtSize } from '../format.js';
 export const TradeGroup = React.memo(function TradeGroup({ symbol, side, newsId = null }) {
   const quickSizes = useUi((s) => sizesFor(s, symbol));
   // Subscribe only to the 4 buttons in THIS group (scalar bitmask) so unrelated orders/alerts don't re-render every button.
-  const busyMask = useData((s) => {
-    const p = s.pending;
-    let mask = 0;
-    for (let i = 0; i < quickSizes.length; i++) {
-      if (p[`${symbol}:${side}:${quickSizes[i]}`]) mask |= 1 << i;
-    }
-    return mask;
-  });
-  const canTrade = useData((s) => s.connected && s.settings.hasKeys);
+  const selectBusy = React.useMemo(() => {
+    const keys = quickSizes.map(usd => `${symbol}:${side}:${usd}`);
+    let previous, mask = 0;
+    return ({ pending }) => {
+      if (pending === previous) return mask;
+      previous = pending;
+      mask = 0;
+      for (let i = 0; i < keys.length; i++) if (pending[keys[i]]) mask |= 1 << i;
+      return mask;
+    };
+  }, [symbol, side, quickSizes]);
+  const busyMask = useData(selectBusy);
+  const canTrade = useData((s) => s.connected && s.settings.canTrade);
   const long = side === 'Buy';
   const label = long ? 'Long' : 'Short';
   return (
