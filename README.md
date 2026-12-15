@@ -28,7 +28,8 @@ Open **http://127.0.0.1:5188**. Windows users can run `Otevrit-demo.cmd`. Stop w
 4. Star a symbol and open the watchlist for live minicharts and unusual price and volume alerts. Each minichart has its own interval, can be dragged and zoomed, and typing over it replaces the stock. **Síla** draws relative strength from a common start in percent — Mag 7, gainers, losers, volume or a custom basket — optionally against the S&P 500, also in a separate window. The market-mood pill summarises the latest 15 minutes across the equities. Review virtual PnL by trade origin and download the local history as JSON. Phones have News / Chart / Positions tabs.
 5. Click the yellow candle marker to find its headline. Click the position label to preview partial exit quantities or move a stop to break-even. **Nastavení → Obchodování** lets you estimate fees for BE+, disable chart effects and set a warning when realised PnL falls from its daily peak.
 6. Open **PnL → Otevřít přehled → Obchodní deník**. Review the entry, exit, chart and SL/TP history, rate the plan and write a note. The public version summarises your ratings locally. Notes stay out of JSON exports.
-7. Reset in Settings → Accounts. Reloading also clears the account, journal and notes.
+7. Switch the interface between Czech and English from the top-right **EN / CS** button, the welcome dialog or Settings. Click **Praha / UTC** in the bottom-right status bar (or **Settings → Appearance → Chart time**) to switch chart axes and crosshairs between Europe/Prague (with per-candle DST) and UTC without reloading charts.
+8. Reset in Settings → Accounts. Reloading also clears the account, journal and notes.
 
 ## Data and simulation limits
 

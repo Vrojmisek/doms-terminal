@@ -166,6 +166,72 @@ try {
   await page.getByRole('tab', { name: /Pozice/ }).click();
   await page.getByRole('radio', { name: 'Čtyři grafy', exact: true }).click();
   await expect(page.locator('.chart-pane')).toHaveCount(4);
+  const zoneResult = await page.evaluate(async () => {
+    const panes = [...document.querySelectorAll('.chart-pane')];
+    const canvases = panes.map((p) => p.querySelector('.chart-canvas canvas'));
+    const draw = CanvasRenderingContext2D.prototype.fillText;
+    let labels;
+    CanvasRenderingContext2D.prototype.fillText = function (text, ...params) {
+      const pane = this.canvas.closest('.chart-pane');
+      if (pane && /^\d\d:\d\d$/.test(text)) labels[panes.indexOf(pane)]?.push(text);
+      return draw.call(this, text, ...params);
+    };
+    async function choose(zone) {
+      labels = panes.map(() => []);
+      const btn = document.querySelector('.sb-clock button[value="' + zone + '"]');
+      const r = btn.getBoundingClientRect();
+      if (!btn.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))) throw Error('Clock not reachable');
+      btn.click();
+      await new Promise((resolve) => setTimeout(resolve, 220));
+      return labels;
+    }
+    try {
+      const initial = document.querySelector('.sb-clock [aria-pressed=true]')?.value;
+      const utc = await choose('UTC');
+      const storedUtc = localStorage.getItem('doms-chart-time-zone');
+      const local = await choose('Europe/Prague');
+      const storedLocal = localStorage.getItem('doms-chart-time-zone');
+      return { initial, storedUtc, storedLocal, utc, local, same: canvases.every((c, i) => c && c === panes[i].querySelector('.chart-canvas canvas')) };
+    } finally { CanvasRenderingContext2D.prototype.fillText = draw; }
+  });
+  assert.equal(zoneResult.initial, 'Europe/Prague');
+  assert.equal(zoneResult.storedUtc, 'UTC');
+  assert.equal(zoneResult.storedLocal, 'Europe/Prague');
+  assert.equal(zoneResult.same, true);
+  for (const [i, utc] of zoneResult.utc.entries()) {
+    assert.ok(utc.length && zoneResult.local[i].length, `time labels drawn on chart ${i}`);
+    const minutes = (v) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3));
+    const delta = (minutes(zoneResult.local[i][0]) - minutes(utc[0]) + 1440) % 1440;
+    assert.ok([60, 120].includes(delta), `Prague offset visible on chart ${i}: ${JSON.stringify(zoneResult)}`);
+  }
+  checks.push('Chart timezone switches Prague and UTC across all four chart axes without recreating canvases');
+
+  await page.evaluate(() => { window.__canvasBeforeLang = document.querySelector('.chart-canvas canvas'); });
+  await page.locator('.topbar > .language-switch').click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  assert.equal(await page.evaluate(() => document.querySelector('.chart-canvas canvas') === window.__canvasBeforeLang), true);
+  assert.equal(await page.evaluate(() => localStorage.getItem('doms-language')), 'en');
+  assert.equal(await page.evaluate(() => document.querySelector('.topbar > .language-switch').getBoundingClientRect().right <= innerWidth), true);
+  await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Strength', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  for (let i = 0; i < 4; i++) {
+    await page.locator('.settings-tab').nth(i).click();
+    const copy = await page.locator('.dialog > .settings').innerText();
+    assert.doesNotMatch(copy.replace(/Čeština/g, ''), /[řžýíáčěůšďťň]/i, `Czech diacritic found in English settings tab ${i}`);
+    if (i === 2) {
+      await expect(page.locator('.settings .chart-zone [aria-pressed="true"]')).toHaveText('Prague');
+      await page.locator('.settings .chart-zone button[value="UTC"]').click();
+      await expect(page.locator('.sb-clock [aria-pressed="true"]')).toHaveAttribute('value', 'UTC');
+      await page.locator('.settings .chart-zone button[value="Europe/Prague"]').click();
+      await expect(page.locator('.sb-clock [aria-pressed="true"]')).toHaveAttribute('value', 'Europe/Prague');
+    }
+  }
+  await page.locator('.settings .language-switch').click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'cs');
+  await page.keyboard.press('Escape');
+  checks.push('Czech and English switch live across toolbar, settings and synced chart-time controls without recreating charts');
+
   await page.getByRole('button', { name: /Zvětšit graf/ }).first().click();
   await page.keyboard.press('Escape');
   await page.getByRole('radio', { name: 'Jeden graf', exact: true }).click();

@@ -1,3 +1,5 @@
+import { useLanguage } from '../useLanguage.js';
+import { tr, uiLocale } from '../i18n.js';
 import React, { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { AArrowDown, AArrowUp, ArrowUpRight, Eraser, ExternalLink, Minus, Newspaper, Plus } from 'lucide-react';
@@ -101,7 +103,7 @@ function NewsFrame({ item, fresh, reducedMotion, visible, onVisibleChange, child
     ...(freshNow ? { '--news-wash-dur': mountFresh.duration } : {}),
   };
   const ariaDescription = reaction.direction
-    ? `Podbarvení podle ${baseOf(reaction.symbol)}: ${fmtPct(reaction.move)} od příchodu zprávy. U více akcií rozhoduje největší pohyb.`
+    ? tr("Podbarvení podle {0}: {1} od příchodu zprávy. U více akcií rozhoduje největší pohyb.", baseOf(reaction.symbol), fmtPct(reaction.move))
     : undefined;
 
   if (mountFresh.animate && !reducedMotion) {
@@ -139,6 +141,7 @@ function NewsFrame({ item, fresh, reducedMotion, visible, onVisibleChange, child
 
 /** Signature: live move since the headline, with a fill that grows with the move. */
 const CoinRow = memo(function CoinRow({ symbol, priceAtNews, newsTime, newsId, visible }) {
+  useLanguage();
   const previewTrigger = useNewsPreviewTrigger(symbol, newsTime, priceAtNews);
   const liveNow = useData((s) => (visible ? s.prices[symbol]?.[0] : undefined));
   const lastLive = useRef(liveNow);
@@ -153,12 +156,12 @@ const CoinRow = memo(function CoinRow({ symbol, priceAtNews, newsTime, newsId, v
   return (
     <div className={`coin ${active ? 'active' : ''}`}>
       <div className="coin-info">
-        <button className="coin-symbol" {...previewTrigger} onClick={() => { previewTrigger.onClick(); showOnActive(symbol); }} aria-label={`Zobrazit ${baseOf(symbol)} v aktivním grafu`}>
+        <button className="coin-symbol" {...previewTrigger} onClick={() => { previewTrigger.onClick(); showOnActive(symbol); }} aria-label={tr("Zobrazit {0} v aktivním grafu", baseOf(symbol))}>
           <span>{baseOf(symbol)}</span>
           <ArrowUpRight size={17} aria-hidden="true" />
         </button>
         <span className="coin-price">{fmtPrice(live)}</span>
-        <span className={`impact ${dir}`} title="Pohyb od příchodu zprávy">
+        <span className={`impact ${dir}`} title={tr("Pohyb od příchodu zprávy")}>
           <span className="impact-value">{move == null ? '–' : fmtPct(move)}</span>
           <span className="impact-track">
             <span className="impact-fill" style={{ transform: `scaleX(${fillStep})` }} />
@@ -190,7 +193,7 @@ const Mentions = memo(function Mentions({ text, highlights }) {
     if (m.index > last) parts.push(text.slice(last, m.index));
     const symbol = bySymbol.get(m[1]);
     parts.push(
-      <span key={m.index} className="coin-mention" onClick={() => showOnActive(symbol)} title={`Zobrazit ${baseOf(symbol)} v grafu`}>
+      <span key={m.index} className="coin-mention" onClick={() => showOnActive(symbol)} title={tr("Zobrazit {0} v grafu", baseOf(symbol))}>
         {m[1]}
       </span>,
     );
@@ -201,6 +204,7 @@ const Mentions = memo(function Mentions({ text, highlights }) {
 });
 
 const NewsItem = memo(function NewsItem({ item, reducedMotion }) {
+  useLanguage();
   const showAvatars = useUi((s) => s.showAvatars);
   const showNewsBody = useUi((s) => s.showNewsBody);
   const fresh = Date.now() - item.receivedAt < 15_000;
@@ -216,10 +220,10 @@ const NewsItem = memo(function NewsItem({ item, reducedMotion }) {
         {showAvatars && item.icon && <img className="news-avatar" src={item.icon} alt="" loading="lazy" />}
         {signalTag(item) && <span className="news-tag">{signalTag(item)}</span>}
         <span className={`news-source ${item.fictional ? 'test' : ''}`}>{item.source}</span>
-        <time className="news-time" dateTime={new Date(item.time).toISOString()} title={new Date(item.time).toLocaleString('cs-CZ')}>{item.fictional || item.kind === 'watchlist' ? fmtTime(item.time) : new Date(item.time).toLocaleString('cs-CZ', { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</time>
+        <time className="news-time" dateTime={new Date(item.time).toISOString()} title={new Date(item.time).toLocaleString(uiLocale)}>{item.fictional || item.kind === 'watchlist' ? fmtTime(item.time) : new Date(item.time).toLocaleString(uiLocale, { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</time>
         {delay > 0 && delay < 600_000 && <span className="news-delay">+{(delay / 1000).toFixed(1)}s</span>}
         {item.link && (
-          <a className="news-link" href={item.link} target="_blank" rel="noreferrer noopener" aria-label="Otevřít zdroj">
+          <a className="news-link" href={item.link} target="_blank" rel="noreferrer noopener" aria-label={tr("Otevřít zdroj")}>
             <ExternalLink size={13} />
           </a>
         )}
@@ -240,7 +244,7 @@ const NewsItem = memo(function NewsItem({ item, reducedMotion }) {
           <Mentions text={item.quote} highlights={item.highlights} />
         </blockquote>
       )}
-      {long && <span className="news-more">{expanded ? 'Méně ▴' : 'Celá zpráva ▾'}</span>}
+      {long && <span className="news-more">{expanded ? tr("Méně ▴") : tr("Celá zpráva ▾")}</span>}
       </div>
       {item.symbols?.length > 0 && (
         <div className="coins">
@@ -297,7 +301,7 @@ export function NewsFeed() {
     const prev = clearedAt;
     // Server clock of the newest item, so the PC clock cannot hide or show the wrong news.
     setPref({ clearedAt: Math.max(...allNews.map((n) => n.receivedAt || 0)) });
-    toast('Zprávy vyčištěny', { action: { label: 'Vrátit', onClick: () => setPref({ clearedAt: prev }) }, duration: 6000 });
+    toast(tr("Zprávy vyčištěny"), { action: { label: tr("Vrátit"), onClick: () => setPref({ clearedAt: prev }) }, duration: 6000 });
   };
   const newsScale = useUi((s) => s.newsScale);
   const setPref = useUi((s) => s.setPref);
@@ -306,37 +310,37 @@ export function NewsFeed() {
   const zoom = (d) => setPref({ newsScale: clamp(newsScale + d) });
   const zoomTrade = (d) => setPref({ tradeScale: clamp(tradeScale + d) });
   return (
-    <NewsPreviewProvider><section className="panel feed" aria-label="Zprávy">
+    <NewsPreviewProvider><section className="panel feed" aria-label={tr("Zprávy")}>
       <div className="panel-head">
         <Newspaper size={14} />
-        <span>Zprávy</span>
+        <span>{tr("Zprávy")}</span>
         <span className="count">{news.length}</span>
-        <button className="icon-button small clear-desk" onClick={clearDesk} disabled={!news.length} title="Vyčistit zprávy (čistý stůl)" aria-label="Vyčistit zprávy">
+        <button className="icon-button small clear-desk" onClick={clearDesk} disabled={!news.length} title={tr("Vyčistit zprávy (čistý stůl)")} aria-label={tr("Vyčistit zprávy")}>
           <Eraser size={14} />
-          <span>Vyčistit</span>
+          <span>{tr("Vyčistit")}</span>
         </button>
-        <div className="zoom" role="group" aria-label="Velikost tlačítek Long/Short">
-          <span className="zoom-label">Tlačítka</span>
-          <button className="icon-button small" onClick={() => zoomTrade(-0.05)} disabled={tradeScale <= 0.85} aria-label="Zmenšit tlačítka" title="Zmenšit tlačítka">
+        <div className="zoom" role="group" aria-label={tr("Velikost tlačítek Long/Short")}>
+          <span className="zoom-label">{tr("Tlačítka")}</span>
+          <button className="icon-button small" onClick={() => zoomTrade(-0.05)} disabled={tradeScale <= 0.85} aria-label={tr("Zmenšit tlačítka")} title={tr("Zmenšit tlačítka")}>
             <Minus size={14} />
           </button>
           <span className="zoom-value">{Math.round(tradeScale * 100)} %</span>
-          <button className="icon-button small" onClick={() => zoomTrade(0.05)} disabled={tradeScale >= 1.5} aria-label="Zvětšit tlačítka" title="Zvětšit tlačítka">
+          <button className="icon-button small" onClick={() => zoomTrade(0.05)} disabled={tradeScale >= 1.5} aria-label={tr("Zvětšit tlačítka")} title={tr("Zvětšit tlačítka")}>
             <Plus size={14} />
           </button>
         </div>
-        <div className="zoom tight" role="group" aria-label="Velikost textu zpráv">
-          <button className="icon-button small" onClick={() => zoom(-0.05)} disabled={newsScale <= 0.85} aria-label="Zmenšit text zpráv" title="Zmenšit text">
+        <div className="zoom tight" role="group" aria-label={tr("Velikost textu zpráv")}>
+          <button className="icon-button small" onClick={() => zoom(-0.05)} disabled={newsScale <= 0.85} aria-label={tr("Zmenšit text zpráv")} title={tr("Zmenšit text")}>
             <AArrowDown size={15} />
           </button>
           <span className="zoom-value">{Math.round(newsScale * 100)} %</span>
-          <button className="icon-button small" onClick={() => zoom(0.05)} disabled={newsScale >= 1.5} aria-label="Zvětšit text zpráv" title="Zvětšit text">
+          <button className="icon-button small" onClick={() => zoom(0.05)} disabled={newsScale >= 1.5} aria-label={tr("Zvětšit text zpráv")} title={tr("Zvětšit text")}>
             <AArrowUp size={15} />
           </button>
         </div>
       </div>
       {waiting > 0 && <button className="news-held" onClick={() => { setHeld(null); scrollRef.current?.scrollTo(0, 0); }}>
-        Nové zprávy ({waiting})
+        {tr("Nové zprávy (")}{waiting})
       </button>}
       <div className="feed-scroll" ref={scrollRef} onPointerOver={hold} onFocus={hold}
         onPointerLeave={() => setHeld(null)}
@@ -346,13 +350,13 @@ export function NewsFeed() {
           <div className="empty">
             {hidden > 0 ? (
               <>
-                Čistý stůl. Nové zprávy se objeví tady.
+                {tr("Čistý stůl. Nové zprávy se objeví tady.")}
                 <button className="ghost-button empty-action" onClick={() => setPref({ clearedAt: 0 })}>
-                  Zobrazit {hidden} starších
+                  {tr("Zobrazit")} {hidden} {tr("starších")}
                 </button>
               </>
             ) : (
-              'Čekám na první zprávu. Nové scénáře přicházejí každou minutu.'
+              tr("Čekám na první zprávu. Nové scénáře přicházejí každou minutu.")
             )}
           </div>
         )}
@@ -363,7 +367,7 @@ export function NewsFeed() {
         </NewsVisContext.Provider>
         {news.length > limit && (
           <button className="ghost-button feed-more" onClick={() => setLimit((l) => l + PAGE)}>
-            Starší zprávy ({news.length - limit})
+            {tr("Starší zprávy (")}{news.length - limit})
           </button>
         )}
       </div>

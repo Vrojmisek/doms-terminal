@@ -1,3 +1,5 @@
+import { useChartTime } from '../useChartTime.js';
+import { tr, onLanguage, uiLocale } from '../i18n.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { createChart, CrosshairMode, LineStyle, LineType } from 'lightweight-charts';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
@@ -32,7 +34,7 @@ function ChartOrderStatus({ symbol }) {
   const { label, detail, tone, name } = orderFeedback(order);
   return <div className={`chart-outcome ${tone}`} role="status" title={detail}>
     <span>{name} · {label}{order.filledQty > 0 ? ` · ${order.filledQty}/${order.orderQty || order.qty}` : ''}</span>
-    {order.phase !== 'sending' && <button aria-label="Skrýt stav příkazu" onClick={() => setHidden(order)}>×</button>}
+    {order.phase !== 'sending' && <button aria-label={tr("Skrýt stav příkazu")} onClick={() => setHidden(order)}>×</button>}
   </div>;
 }
 
@@ -44,8 +46,8 @@ function ChartQuote({ symbol }) {
   const actual = useData(s => s.positions.find(p => p.symbol === symbol)?.leverage);
   const target = useData(s => Math.min(s.settings.leverage, s.marketsBySymbol?.[symbol]?.maxLeverage ?? Infinity));
   const stale = !connected || age == null || age > 10000;
-  const freshness = !connected ? 'Odpojeno' : age == null ? 'Čekám na cenu' : `Stáří ceny při kontrole ${(age / 1000).toFixed(1)} s`;
-  const detail = `${freshness} · ${actual ? 'Páka pozice ' + actual + '× · ' : 'Virtuální účet · '}Cílová páka pro vstup ${target}×`;
+  const freshness = !connected ? tr("Odpojeno") : age == null ? tr("Čekám na cenu") : tr("Stáří ceny při kontrole {0} s", (age / 1000).toFixed(1));
+  const detail = tr("{0} · {1}Cílová páka pro vstup {2}×", freshness, actual ? tr("Páka pozice") + ' ' + actual + '× · ' : tr("Virtuální účet ·") + ' ', target);
   return <>
     <span className={`chart-price${stale ? ' stale' : ''}`} title={detail} aria-label={stale ? `${fmtPrice(price)} · ${freshness}` : undefined}>{fmtPrice(price)}</span>
     <span className={`chart-change ${change > 0 ? 'up' : change < 0 ? 'down' : ''}`}>{fmtPct(change)}</span>
@@ -55,7 +57,7 @@ function ChartQuote({ symbol }) {
 function WatchStar({ symbol }) {
   const watched = useData((s) => s.watchlist.symbols.includes(symbol));
   const full = useData((s) => s.watchlist.symbols.length >= WATCH_LIMIT);
-  const label = watched ? 'Odebrat z watchlistu' : full ? 'Watchlist je plný' : 'Přidat do watchlistu';
+  const label = watched ? tr("Odebrat z watchlistu") : full ? tr("Watchlist je plný") : tr("Přidat do watchlistu");
   return <button type="button" className={`icon-button watch-star ${watched ? 'on' : ''}`} aria-label={label} title={label}
     aria-pressed={watched} disabled={!watched && full} onClick={() => toggleWatch(symbol)}>
     <Star size={14} fill={watched ? 'currentColor' : 'none'} />
@@ -86,11 +88,14 @@ const alpha = (hex, a) => {
   const n = parseInt(m[1], 16);
   return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
 };
-const VOLUME_MODES = [
-  ['off', 'Bez volume'],
-  ['bars', 'Sloupce (po svíčkách)'],
-  ['area', 'Plocha (plynulá)'],
-];
+let VOLUME_MODES;
+onLanguage(() => {
+  VOLUME_MODES = [
+    ['off', tr("Bez volume")],
+    ['bars', tr("Sloupce (po svíčkách)")],
+    ['area', tr("Plocha (plynulá)")],
+  ];
+});
 // Volume lives in the bottom strip; candles keep the space above it.
 const VOL_MARGINS = { top: 0.84, bottom: 0 };
 const PRICE_MARGINS = { on: { top: 0.1, bottom: 0.2 }, off: { top: 0.12, bottom: 0.08 } };
@@ -129,7 +134,7 @@ function VolumeMenu({ value, onChange, source, onSource }) {
             </DropdownMenu.Item>
           ))}
           <DropdownMenu.Separator className="menu-sep" />
-          <DropdownMenu.Label className="menu-label">Objem kontraktů</DropdownMenu.Label>
+          <DropdownMenu.Label className="menu-label">{tr("Objem kontraktů")}</DropdownMenu.Label>
           {[
             ['hyperliquid', 'Hyperliquid · trade[XYZ]'],
           ].map(([v, label]) => (
@@ -159,6 +164,7 @@ export function themeColors() {
 }
 
 export function ChartPane({ index, visible = true }) {
+  const chartTime = useChartTime();
   const [expanded, setExpanded] = useState(false);
   const paneRef = useRef(null);
   const expandButtonRef = useRef(null);
@@ -290,7 +296,7 @@ export function ChartPane({ index, visible = true }) {
       crosshair: { mode: CrosshairMode.Normal },
       rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.12, bottom: 0.08 } },
       timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false, rightOffset: 6 },
-      localization: { locale: 'cs-CZ' },
+      localization: { locale: uiLocale },
       handleScale: { axisPressedMouseMove: true },
     });
     seriesRef.current = c.addCandlestickSeries({ borderVisible: false });
@@ -309,6 +315,8 @@ export function ChartPane({ index, visible = true }) {
     const t = themeColors();
     colorsRef.current = t;
     chartRef.current.applyOptions({
+      timeScale: { tickMarkFormatter: chartTime.tick },
+      localization: { locale: uiLocale, timeFormatter: chartTime.crosshair },
       layout: { textColor: t.text },
       crosshair: {
         vertLine: { color: t.faint, labelBackgroundColor: t.line, style: LineStyle.Dotted },
@@ -322,7 +330,7 @@ export function ChartPane({ index, visible = true }) {
       wickDownColor: t.short,
       priceLineColor: t.faint,
     });
-  }, [theme]);
+  }, [theme, uiLocale, chartTime]);
 
   useEffect(() => {
     seriesRef.current.applyOptions({
@@ -535,7 +543,7 @@ export function ChartPane({ index, visible = true }) {
     <div ref={paneRef} className={`panel chart-pane ${isActive ? 'active' : ''} ${expanded ? 'expanded' : ''}`} onMouseDown={() => !isActive && setActive(index)}>
       <div className="chart-head">
         <div className="chart-head-main">
-        <button className="symbol-button" onClick={() => openPicker(index)} aria-label="Vybrat akcii">
+        <button className="symbol-button" onClick={() => openPicker(index)} aria-label={tr("Vybrat akcii")}>
           <span className="symbol-base">{baseOf(symbol)}</span>
           <span className="symbol-quote">USD</span>
           <ChevronDown size={14} />
@@ -560,8 +568,8 @@ export function ChartPane({ index, visible = true }) {
         <button
           ref={expandButtonRef}
           className="icon-button chart-expand"
-          aria-label={expanded ? 'Vrátit rozložení grafů' : 'Zvětšit graf na celou stránku'}
-          title={expanded ? 'Vrátit rozložení grafů (Esc)' : 'Zvětšit graf na celou stránku'}
+          aria-label={expanded ? tr("Vrátit rozložení grafů") : tr("Zvětšit graf na celou stránku")}
+          title={expanded ? tr("Vrátit rozložení grafů (Esc)") : tr("Zvětšit graf na celou stránku")}
           aria-pressed={expanded}
           onClick={() => { setActive(index); setExpanded((value) => !value); }}
         >
@@ -578,8 +586,8 @@ export function ChartPane({ index, visible = true }) {
           ref={boxRef}
           tabIndex={0}
           role="region"
-          aria-label={`Graf ${symbol}`}
-          aria-description="Psaním vyhledáš akcii. Ctrl a levý klik otevře limitní příkaz."
+          aria-label={tr("Graf {0}", symbol)}
+          aria-description={tr("Psaním vyhledáš akcii. Ctrl a levý klik otevře limitní příkaz.")}
           onKeyDown={handleChartKey}
           onPointerDownCapture={handleChartPress}
           onPointerMoveCapture={(event) => { if (movedFromPress(event)) cancelLimitPress(); }}
@@ -595,8 +603,8 @@ export function ChartPane({ index, visible = true }) {
         {ready && <ChartLevels key={symbol} chartRef={chartRef} seriesRef={seriesRef} boxRef={boxRef} symbol={symbol} />}
         {ready && <ChartRuler chartRef={chartRef} seriesRef={seriesRef} boxRef={boxRef} symbol={symbol} interval={interval} />}
         {ready && <ChartLimitOrders key={`limits:${symbol}`} {...{ symbol, chartRef, seriesRef, boxRef, theme }} />}
-        {loading && <div className="chart-loading">{barsRef.current.length ? 'Aktualizuji' : 'Načítám'} {baseOf(symbol)}…</div>}
-        {loadError && <button className="chart-retry" onClick={() => setReload((n) => n + 1)}>Historie se nenačetla · Zkusit znovu</button>}
+        {loading && <div className="chart-loading">{barsRef.current.length ? tr("Aktualizuji") : tr("Načítám")} {baseOf(symbol)}…</div>}
+        {loadError && <button className="chart-retry" onClick={() => setReload((n) => n + 1)}>{tr("Historie se nenačetla · Zkusit znovu")}</button>}
       </div>
       {limitEntry?.symbol === symbol && limitEntry.interval === interval &&
         <ChartLimitEntry

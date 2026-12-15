@@ -1,3 +1,4 @@
+import { tr } from '../i18n.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { LineStyle } from 'lightweight-charts';
 import { isActivePlainLimit } from '../demo/limit-orders.mjs';
@@ -108,15 +109,15 @@ export function ChartLimitOrders({ symbol, chartRef, seriesRef, boxRef, theme })
         if (!o) return null;
         const qty = Number(o.leavesQty);
         const estimate = o.reduceOnly && position
-          ? 'odhad PnL ' + fmtUsd((preview.price - position.entry) * qty * (position.side === 'Buy' ? 1 : -1))
-          : 'hodnota ' + fmtUsd(preview.price * qty);
-        return <div className="drag-impact">{fmtTickPrice(preview.price, tickSize)} · {fmtPct((preview.price / live - 1) * 100)} od ceny · {estimate}</div>;
+          ? tr("odhad PnL") + ' ' + fmtUsd((preview.price - position.entry) * qty * (position.side === 'Buy' ? 1 : -1))
+          : tr("hodnota") + ' ' + fmtUsd(preview.price * qty);
+        return <div className="drag-impact">{fmtTickPrice(preview.price, tickSize)} · {fmtPct((preview.price / live - 1) * 100)} {tr("od ceny ·")} {estimate}</div>;
       })()}
       {active.map((order) => {
         const id = order.orderId;
         const busy = Boolean(pending[`order:${id}`]);
         const long = order.side === 'Buy';
-        const name = order.reduceOnly ? 'Limit zavření' : long ? 'Long limit' : 'Short limit';
+        const name = order.reduceOnly ? tr("Limit zavření") : long ? 'Long limit' : 'Short limit';
         const value = fmtTickPrice(prices.current.get(id), tickSize);
         const showPreview = (price) => setPreview(price === null ? null : { id, price });
         return (

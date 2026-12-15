@@ -1,3 +1,4 @@
+import { tr } from '../i18n.js';
 import React, { useState } from 'react';
 import { Download } from 'lucide-react';
 import { useData } from '../store.js';
@@ -20,8 +21,8 @@ export function PnlExport() {
   };
   return (
     <div className="pd-export-controls">
-      <select className="input" aria-label="Období exportu PnL" value={days} onChange={event => setDays(Number(event.target.value))}>
-        <option value={1}>24 h</option><option value={5}>5 dní</option><option value={7}>7 dní</option><option value={30}>30 dní</option>
+      <select className="input" aria-label={tr("Období exportu PnL")} value={days} onChange={event => setDays(Number(event.target.value))}>
+        <option value={1}>24 h</option><option value={5}>{tr("5 dní")}</option><option value={7}>{tr("7 dní")}</option><option value={30}>{tr("30 dní")}</option>
       </select>
       <button type="button" className="pd-open" onClick={download} disabled={!closed.length}><Download size={14} /> Export JSON</button>
     </div>

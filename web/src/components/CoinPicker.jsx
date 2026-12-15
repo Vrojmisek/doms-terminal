@@ -1,3 +1,5 @@
+import { useLanguage } from '../useLanguage.js';
+import { tr } from '../i18n.js';
 import React, { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { motion, useReducedMotion } from 'motion/react';
@@ -25,6 +27,7 @@ function MarketLogo({ market }) {
 }
 
 const Row = React.memo(function Row({ market, index, selected, favorite, price, change, onPick, onHover, onToggleFavorite, reducedMotion }) {
+  useLanguage();
   const dir = change > 0 ? 'up' : change < 0 ? 'down' : '';
   return (
     <div
@@ -39,7 +42,7 @@ const Row = React.memo(function Row({ market, index, selected, favorite, price, 
       {selected && (reducedMotion ? <span className="picker-highlight" /> : <motion.span layoutId="picker-highlight" className="picker-highlight" transition={{ type: 'spring', stiffness: 700, damping: 45 }} />)}
       <button
         className={`star ${favorite ? 'on' : ''}`}
-        aria-label={favorite ? 'Odebrat z oblíbených' : 'Přidat do oblíbených'}
+        aria-label={favorite ? tr("Odebrat z oblíbených") : tr("Přidat do oblíbených")}
         onClick={(e) => {
           e.stopPropagation();
           onToggleFavorite(market.symbol);
@@ -50,7 +53,7 @@ const Row = React.memo(function Row({ market, index, selected, favorite, price, 
       <MarketLogo market={market} />
       <span className="picker-name">
         <b>{market.base}</b>
-        <small>{market.name} · {market.symbolType === 'index' ? 'indexový perp' : 'akciový perp'}</small>
+        <small>{market.name} · {market.symbolType === 'index' ? tr("indexový perp") : tr("akciový perp")}</small>
       </span>
       <span className="picker-price">{fmtPrice(price)}</span>
       <span className={`picker-change ${dir}`}>{fmtPct(change)}</span>
@@ -103,11 +106,11 @@ export function CoinPicker() {
       seen.add(symbol);
       out.push({ m, section: out.length && out[out.length - 1].group === section ? null : section, group: section });
     };
-    favorites.forEach((s) => push(s, 'Oblíbené'));
-    recent.forEach((s) => push(s, 'Naposledy'));
+    favorites.forEach((s) => push(s, tr("Oblíbené")));
+    recent.forEach((s) => push(s, tr("Naposledy")));
     for (const m of markets) {
       if (out.length >= MAX_ROWS) break;
-      push(m.symbol, 'Trhy');
+      push(m.symbol, tr("Trhy"));
     }
     return { rows: out, total: markets.length };
   }, [markets, marketsBySymbol, favorites, recent, deferred]);
@@ -163,22 +166,22 @@ export function CoinPicker() {
             returnFocus.current?.focus({ preventScroll: true });
           }}
         >
-          <Dialog.Title className="sr-only">Vybrat akcii</Dialog.Title>
+          <Dialog.Title className="sr-only">{tr("Vybrat akcii")}</Dialog.Title>
           <div className="picker-search">
             <Search size={20} />
             <input
               ref={inputRef}
-              aria-label="Hledat akcii"
+              aria-label={tr("Hledat akcii")}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Hledat akcii – MSFT, Apple, S&P 500…"
+              placeholder={tr("Hledat akcii – MSFT, Apple, S&P 500…")}
               spellCheck={false}
               autoComplete="off"
             />
             <kbd>Esc</kbd>
           </div>
           <div className="picker-list" role="listbox" ref={listRef} key={deferred ? 'q' : 'home'}>
-            {rows.length === 0 && <div className="picker-empty">Žádný trh neodpovídá „{deferred}“.</div>}
+            {rows.length === 0 && <div className="picker-empty">{tr("Žádný trh neodpovídá „")}{deferred}“.</div>}
             {rows.map((r, i) => {
               const [price, change] = prices[r.m.symbol] || [];
               return (
@@ -200,22 +203,22 @@ export function CoinPicker() {
               );
             })}
             {total > rows.length && rows.length > 0 && (
-              <div className="picker-more">dalších {total - rows.length} trhů – pokračuj psaním</div>
+              <div className="picker-more">{tr("dalších")} {total - rows.length} {tr("trhů – pokračuj psaním")}</div>
             )}
           </div>
           <div className="picker-foot">
             <span>
               <kbd>↑</kbd>
-              <kbd>↓</kbd> výběr
+              <kbd>↓</kbd> {tr("výběr")}
             </span>
             <span>
-              <kbd>Enter</kbd> zobrazit
+              <kbd>Enter</kbd> {tr("zobrazit")}
             </span>
             <span>
               <kbd>Ctrl</kbd>
-              <kbd>K</kbd> otevřít kdykoli
+              <kbd>K</kbd> {tr("otevřít kdykoli")}
             </span>
-            <span className="picker-target">{picker === 'watch' ? (watchReplace ? `watchlist · místo ${baseOf(watchReplace)}` : 'do watchlistu') : picker === 'spaghetti' ? 'do srovnání síly' : `graf ${picker != null ? picker + 1 : ''}`}</span>
+            <span className="picker-target">{picker === 'watch' ? (watchReplace ? tr("watchlist · místo {0}", baseOf(watchReplace)) : tr("do watchlistu")) : picker === 'spaghetti' ? tr("do srovnání síly") : tr("graf {0}", picker != null ? picker + 1 : '')}</span>
           </div>
         </Dialog.Content>
       </Dialog.Portal>

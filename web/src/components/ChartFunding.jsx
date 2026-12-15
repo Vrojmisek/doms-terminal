@@ -1,3 +1,4 @@
+import { tr } from '../i18n.js';
 import React from 'react';
 import * as Tooltip from '@radix-ui/react-tooltip';
 import { useData } from '../store.js';
@@ -18,8 +19,8 @@ export function ChartFunding({ symbol }) {
       <Tooltip.Portal>
         <Tooltip.Content className="tooltip funding-tooltip" side="bottom" sideOffset={6}>
           <div className="funding-detail-title">{symbol} · Hyperliquid trade[XYZ]</div>
-          <div>{rate === 0 ? 'Aktuální hodinová sazba je nulová.' : `Při této sazbě ${rate > 0 ? 'long platí shortu' : 'short platí longu'}.`}</div>
-          <p className="funding-help">Sazba je veřejná. Virtuální zůstatek ji nezapočítává.</p>
+          <div>{rate === 0 ? tr("Aktuální hodinová sazba je nulová.") : tr("Při této sazbě {0}.", rate > 0 ? tr("long platí shortu") : tr("short platí longu"))}</div>
+          <p className="funding-help">{tr("Sazba je veřejná. Virtuální zůstatek ji nezapočítává.")}</p>
         </Tooltip.Content>
       </Tooltip.Portal>
     </Tooltip.Root>

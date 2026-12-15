@@ -1,5 +1,12 @@
 # Validation — 2026-12-06
 
+## 2026-12-15 · interface sync with 0.4.1
+
+- Ported from private 0.4.0–0.4.1: Czech/English switching (`i18n.js`, `english.js`, `server-messages.js`, `translate-message.js`, `LanguageSwitch.jsx`) persisted in `doms-language` and synced across windows, plus Europe/Prague vs. UTC chart time formatting (`chart-time.js`, `useChartTime.js`, `ChartZoneSwitch.jsx`) persisted in `doms-chart-time-zone` across main charts, watchlist mini-charts, relative strength, news chart previews, candle news popovers, the trade journal, mobile clock and status bar.
+- Unit tests (`test/chart-time.test.mjs`) cover Prague/UTC clock, axis ticks and crosshair parity, per-candle spring/autumn DST transitions including UTC+2/UTC+1 disambiguation, and translation lookup with runtime interpolation that leaves external headlines and user notes intact (25/25 unit tests passing).
+- Browser checks (`test/browser.mjs`, 17 checks) verify live Prague/UTC switching across all four chart axes without recreating `<canvas>` elements, live Czech/English switching across the toolbar and all four Settings tabs with zero residual Czech diacritics in English mode, synced clock/settings state, zero mobile overflow at 390 px, and read-only same-origin GET traffic only.
+- Live public-data visual check captured updated desktop (CZ/EN), welcome and mobile screenshots against Hyperliquid trade[XYZ] candles and quotes. Publication check (`check:public`) passed on all 94 allowlisted source files and compiled assets.
+
 ## 2026-12-14 · interface sync with 0.3.0
 
 - Tested lot rounding, break-even fees, protection history, position identity, local-day giveback and grouped candle markers. Public history now supports a bounded first page of 1,000 bars.

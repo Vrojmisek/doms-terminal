@@ -1,3 +1,5 @@
+import { tr } from '../i18n.js';
+import { message } from '../translate-message.js';
 import React, { useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
@@ -36,7 +38,7 @@ export function ChartLimitEntry({ entry, triggerRef, onClose }) {
     if (result.ok) onClose();
     else {
       setBusy(false);
-      setError(result.msg || 'Příkaz se nepodařilo odeslat.');
+      setError(message(result.msg) || tr("Příkaz se nepodařilo odeslat."));
     }
   };
   const blockWhileSending = (event) => {
@@ -58,9 +60,9 @@ export function ChartLimitEntry({ entry, triggerRef, onClose }) {
           onPointerDownOutside={blockWhileSending}
         >
           <div className="limit-entry-head">
-            <Dialog.Title>Virtuální limitní vstup · GTC</Dialog.Title>
+            <Dialog.Title>{tr("Virtuální limitní vstup · GTC")}</Dialog.Title>
             <Dialog.Close asChild>
-              <button type="button" className="icon-button" disabled={busy} aria-label="Zavřít formulář"><X size={15} /></button>
+              <button type="button" className="icon-button" disabled={busy} aria-label={tr("Zavřít formulář")}><X size={15} /></button>
             </Dialog.Close>
           </div>
           <div className="limit-entry-quote">
@@ -68,12 +70,12 @@ export function ChartLimitEntry({ entry, triggerRef, onClose }) {
             <strong>{fmtTickPrice(price, tickSize)} <small>USD</small></strong>
           </div>
           <div className="limit-context">
-            <span>Páka {actual ? `pozice ${actual}×` : 'účtu ' + leverage + '×'} · cíl {target}×</span>
-            <span className={age == null || age > 10000 ? 'stale' : ''}>{age == null ? 'Cena neověřena' : `Cena před ${Math.floor(age/1000)} s`}</span>
+            <span>{tr("Páka")} {actual ? tr("pozice {0}×", actual) : tr("účtu {0}×", leverage)} {tr("· cíl")} {target}×</span>
+            <span className={age == null || age > 10000 ? 'stale' : ''}>{age == null ? tr("Cena neověřena") : tr("Cena před {0} s", Math.floor(age / 1000))}</span>
           </div>
-          <Dialog.Description>Příkaz se může vyplnit hned. Zbytek zůstane čekat na zadaném limitu.</Dialog.Description>
+          <Dialog.Description>{tr("Příkaz se může vyplnit hned. Zbytek zůstane čekat na zadaném limitu.")}</Dialog.Description>
           <label className="limit-entry-amount">
-            Velikost příkazu (USD)
+            {tr("Velikost příkazu (USD)")}
             <input
               ref={amountRef}
               className="input"
@@ -86,20 +88,20 @@ export function ChartLimitEntry({ entry, triggerRef, onClose }) {
               aria-invalid={invalid || undefined}
             />
           </label>
-          <div className="limit-presets" aria-label="Rychlá velikost v USD">
+          <div className="limit-presets" aria-label={tr("Rychlá velikost v USD")}>
             {sizes.map((usd,i) => <button key={i} type="button" aria-pressed={usd === Number(input)}
               disabled={busy || usd > cap} onClick={() => { setAmount(String(usd)); setError(''); amountRef.current?.focus(); }}>
               {fmtSize(usd)}
             </button>)}
           </div>
           <div className="limit-entry-actions" aria-busy={busy}>
-            <button type="button" className="limit-entry-long" disabled={disabled} onClick={() => send('Buy')}>Zadat Long</button>
-            <button type="button" className="limit-entry-short" disabled={disabled} onClick={() => send('Sell')}>Zadat Short</button>
+            <button type="button" className="limit-entry-long" disabled={disabled} onClick={() => send('Buy')}>{tr("Zadat Long")}</button>
+            <button type="button" className="limit-entry-short" disabled={disabled} onClick={() => send('Sell')}>{tr("Zadat Short")}</button>
           </div>
-          {!connected && <div role="status">Data nejsou dostupná.</div>}
-          {connected && !canTrade && <div role="status">Čekám na aktuální cenu.</div>}
-          {invalid && <div role="status">Zadej kladnou částku do {cap} USD.</div>}
-          {busy && <div role="status">Odesílám příkaz…</div>}
+          {!connected && <div role="status">{tr("Data nejsou dostupná.")}</div>}
+          {connected && !canTrade && <div role="status">{tr("Čekám na aktuální cenu.")}</div>}
+          {invalid && <div role="status">{tr("Zadej kladnou částku do")} {cap} USD.</div>}
+          {busy && <div role="status">{tr("Odesílám příkaz…")}</div>}
           {error && <div role="alert">{error}</div>}
         </Dialog.Content>
       </Dialog.Portal>

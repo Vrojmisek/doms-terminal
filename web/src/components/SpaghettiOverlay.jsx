@@ -1,3 +1,5 @@
+import { useChartTime } from '../useChartTime.js';
+import { tr, uiLocale } from '../i18n.js';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createChart, CrosshairMode, LineStyle } from 'lightweight-charts';
 import { Activity, ExternalLink, Plus, X } from 'lucide-react';
@@ -43,16 +45,6 @@ function writeCachedBars(symbol, interval, bars) {
   if (klineCache.size > 80) klineCache.delete(klineCache.keys().next().value);
 }
 
-function fmtHudTime(unixSec) {
-  if (!Number.isFinite(unixSec)) return '';
-  const d = new Date(unixSec * 1000);
-  const dd = String(d.getDate()).padStart(2, '0');
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mi = String(d.getMinutes()).padStart(2, '0');
-  return `${dd}.${mm}. ${hh}:${mi}`;
-}
-
 /** Broadcasts a symbol open request from the standalone popout window to the main terminal window. */
 function notifyMainOpenSymbol(symbol) {
   try {
@@ -67,6 +59,7 @@ function notifyMainOpenSymbol(symbol) {
  * Renders both inside the in-app overlay (over charts, news visible) and in the standalone popout window.
  */
 export function SpaghettiView({ standalone = false, onClose }) {
+  const chartTime = useChartTime();
   const basket = useUi((s) => s.spaghettiBasket);
   const interval = useUi((s) => s.spaghettiInterval);
   const vsBtc = useUi((s) => s.spaghettiVsBtc);
@@ -268,7 +261,7 @@ export function SpaghettiView({ standalone = false, onClose }) {
         rightOffset: 10,
       },
       localization: {
-        locale: 'cs-CZ',
+        locale: uiLocale,
         priceFormatter: (v) => fmtRelPct(v),
       },
     });
@@ -328,10 +321,12 @@ export function SpaghettiView({ standalone = false, onClose }) {
     };
   }, [applyRebase, recomputeLabelPositions]);
 
-  // Keep chart palette synced to DOM's Terminal theme.
+  // Keep chart palette, locale and timezone synced to DOM's Terminal settings.
   useEffect(() => {
     const t = themeColors();
     chartRef.current?.applyOptions({
+      timeScale: { tickMarkFormatter: chartTime.tick },
+      localization: { locale: uiLocale, timeFormatter: chartTime.crosshair },
       layout: { textColor: t.faint },
       grid: { vertLines: { visible: false }, horzLines: { visible: false } },
       crosshair: {
@@ -339,7 +334,7 @@ export function SpaghettiView({ standalone = false, onClose }) {
         horzLine: { color: t.faint, labelBackgroundColor: t.line, style: LineStyle.Dotted },
       },
     });
-  }, [theme]);
+  }, [theme, uiLocale, chartTime]);
 
   // Update line widths/opacity when selection changes.
   useEffect(() => {
@@ -437,7 +432,7 @@ export function SpaghettiView({ standalone = false, onClose }) {
         anchorTimesRef.current = longest.map((b) => b.time);
 
         if (!longest.length) {
-          setLoadError('Nepodařilo se načíst svíčky pro vybraný koš.');
+          setLoadError(tr("Nepodařilo se načíst svíčky pro vybraný koš."));
           setLoading(false);
           return;
         }
@@ -460,7 +455,7 @@ export function SpaghettiView({ standalone = false, onClose }) {
       })
       .catch((err) => {
         if (cancelled || err?.name === 'AbortError') return;
-        setLoadError('Chyba při načítání historie grafu.');
+        setLoadError(tr("Chyba při načítání historie grafu."));
         setLoading(false);
       });
 
@@ -561,18 +556,18 @@ export function SpaghettiView({ standalone = false, onClose }) {
   }, [symbols, lastValues, colorMap]);
 
   const emptyMessage = basket === 'watchlist'
-    ? 'Watchlist je zatím prázdný. Přidej akcie do watchlistu nebo přepni na Mag 7 / Gainers.'
+    ? tr("Watchlist je zatím prázdný. Přidej akcie do watchlistu nebo přepni na Mag 7 / Gainers.")
     : basket === 'positions'
-      ? 'Nemáš teď žádnou otevřenou virtuální pozici. Přepni na Watchlist, Mag 7 nebo Gainers.'
-      : 'V koši nejsou žádné akcie. Přidej první přes „+ Akcie“.';
+      ? tr("Nemáš teď žádnou otevřenou pozici. Přepni na Watchlist, Mag 7 nebo Gainers.")
+      : tr("V koši nejsou žádné akcie. Přidej první přes „+ Akcie“.");
 
   return (
     <div className={`spag-shell ${standalone ? 'standalone' : ''}`}>
       <header className="wl-head spag-head">
         <Activity size={15} className="wl-icon" />
-        <span className="wl-title">Relativní síla</span>
+        <span className="wl-title">{tr("Relativní síla")}</span>
 
-        <div className="wl-seg spag-baskets" role="radiogroup" aria-label="Koš akcií">
+        <div className="wl-seg spag-baskets" role="radiogroup" aria-label={tr("Koš akcií")}>
           {SPAGHETTI_BASKETS.map(([id, label]) => (
             <button
               key={id}
@@ -589,7 +584,7 @@ export function SpaghettiView({ standalone = false, onClose }) {
 
         <div className="wl-spacer" />
 
-        <div className="wl-seg spag-intervals" role="radiogroup" aria-label="Interval relativní síly">
+        <div className="wl-seg spag-intervals" role="radiogroup" aria-label={tr("Interval relativní síly")}>
           {SPAGHETTI_INTERVALS.map(([id, label]) => (
             <button
               key={id}
@@ -608,7 +603,7 @@ export function SpaghettiView({ standalone = false, onClose }) {
           type="button"
           className={`spag-toggle ${vsBtc ? 'on' : ''}`}
           aria-pressed={vsBtc}
-          title={`Odečte vývoj indexu ${BENCHMARK_LABEL} od všech akcií (index = 0 %), takže hned vidíš outperformance vůči trhu`}
+          title={tr("Odečte vývoj {0} od všech akcií ({0} = 0 %), takže hned vidíš outperformance vůči indexu", BENCHMARK_LABEL)}
           onClick={() => setPref({ spaghettiVsBtc: !vsBtc })}
         >
           vs {BENCHMARK_LABEL}
@@ -616,7 +611,7 @@ export function SpaghettiView({ standalone = false, onClose }) {
 
         {symbols.length < MAX_SPAGHETTI_COINS && (
           <button type="button" className="wl-add spag-add" onClick={() => openSpaghettiPicker(symbols)}>
-            <Plus size={13} /> Akcie
+            <Plus size={13} /> {tr("Akcie")}
           </button>
         )}
 
@@ -625,8 +620,8 @@ export function SpaghettiView({ standalone = false, onClose }) {
             type="button"
             className="wl-close spag-popout"
             onClick={popout}
-            aria-label="Otevřít v samostatném okně"
-            title="Otevřít v samostatném okně (třeba na druhý monitor)"
+            aria-label={tr("Otevřít v samostatném okně")}
+            title={tr("Otevřít v samostatném okně (třeba na druhý monitor)")}
           >
             <ExternalLink size={14} />
           </button>
@@ -637,8 +632,8 @@ export function SpaghettiView({ standalone = false, onClose }) {
             type="button"
             className="wl-close"
             onClick={onClose}
-            aria-label="Zavřít relativní sílu"
-            title="Zavřít (Esc)"
+            aria-label={tr("Zavřít relativní sílu")}
+            title={tr("Zavřít (Esc)")}
           >
             <X size={15} />
           </button>
@@ -649,7 +644,7 @@ export function SpaghettiView({ standalone = false, onClose }) {
         <div className="spag-chart-wrap" style={{ visibility: symbols.length ? 'visible' : 'hidden' }}>
           <div className="spag-hud" aria-live="off">
             <span className="spag-hud-time">
-              {hoverHud ? fmtHudTime(hoverHud.time) : baseTime ? `Od ${fmtHudTime(baseTime)}` : ''}
+              {hoverHud ? chartTime.hud(hoverHud.time) : baseTime ? tr("Od {0}", chartTime.hud(baseTime)) : ''}
               {vsBtc ? ` · vs ${BENCHMARK_LABEL}` : ''}
             </span>
             {(hoverHud ? hoverHud.rows : ranked.filter((r) => Number.isFinite(r.value))).slice(0, 5).map((r) => (
@@ -657,13 +652,13 @@ export function SpaghettiView({ standalone = false, onClose }) {
                 <b>{baseOf(r.symbol)}</b> {fmtRelPct(r.value)}
               </span>
             ))}
-            {loading && <span className="spag-loading">Načítám…</span>}
+            {loading && <span className="spag-loading">{tr("Načítám…")}</span>}
             {loadError && <span className="spag-error">{loadError}</span>}
           </div>
 
           <div className="spag-chart" ref={chartBoxRef} />
 
-          <div className="spag-labels" aria-label="Aktuální hodnoty na pravém okraji">
+          <div className="spag-labels" aria-label={tr("Aktuální hodnoty na pravém okraji")}>
             {endLabels.map((lb) => {
               const isDim = selected != null && selected !== lb.symbol;
               const isSel = selected === lb.symbol;
@@ -678,7 +673,7 @@ export function SpaghettiView({ standalone = false, onClose }) {
                     borderColor: lb.color,
                     backgroundColor: `color-mix(in srgb, ${lb.color} 18%, var(--surface))`,
                   }}
-                  title={`${baseOf(lb.symbol)} ${fmtRelPct(lb.value)} — klik zvýrazní, dvojklik otevře v grafu`}
+                  title={tr("{0} {1} — klik zvýrazní, dvojklik otevře v grafu", baseOf(lb.symbol), fmtRelPct(lb.value))}
                   onClick={() => setSelected((cur) => (cur === lb.symbol ? null : lb.symbol))}
                   onDoubleClick={() => openOnChart(lb.symbol)}
                 >
@@ -694,13 +689,13 @@ export function SpaghettiView({ standalone = false, onClose }) {
             <p>{emptyMessage}</p>
             <div className="spag-empty-actions">
               <button type="button" className="wl-add big" onClick={() => setPref({ spaghettiBasket: 'majors' })}>
-                Zobrazit Majors
+                {tr("Zobrazit Mag 7")}
               </button>
               <button type="button" className="wl-add big" onClick={() => setPref({ spaghettiBasket: 'gainers' })}>
                 Top Gainers
               </button>
               <button type="button" className="wl-add big" onClick={() => openSpaghettiPicker(symbols)}>
-                <Plus size={14} /> Přidat akcii
+                <Plus size={14} /> {tr("Přidat akcii")}
               </button>
             </div>
           </div>
@@ -709,7 +704,7 @@ export function SpaghettiView({ standalone = false, onClose }) {
 
       {symbols.length > 0 && (
         <footer className="spag-footer">
-          <div className="spag-pills" role="list" aria-label="Pořadí relativní síly">
+          <div className="spag-pills" role="list" aria-label={tr("Pořadí relativní síly")}>
             {ranked.map((r) => {
               const isDim = selected != null && selected !== r.symbol;
               const isSel = selected === r.symbol;
@@ -726,7 +721,7 @@ export function SpaghettiView({ standalone = false, onClose }) {
                     className="spag-pill-main"
                     onClick={() => setSelected((cur) => (cur === r.symbol ? null : r.symbol))}
                     onDoubleClick={() => openOnChart(r.symbol)}
-                    title="Klik zvýrazní čáru · dvojklik otevře v grafu"
+                    title={tr("Klik zvýrazní čáru · dvojklik otevře v grafu")}
                   >
                     <span className="spag-swatch" style={{ background: r.color }} />
                     <span className="spag-pill-sym">{baseOf(r.symbol)}</span>
@@ -735,8 +730,8 @@ export function SpaghettiView({ standalone = false, onClose }) {
                   <button
                     type="button"
                     className="spag-pill-x"
-                    aria-label={`Odebrat ${baseOf(r.symbol)} ze srovnání`}
-                    title="Odebrat z grafu"
+                    aria-label={tr("Odebrat {0} ze srovnání", baseOf(r.symbol))}
+                    title={tr("Odebrat z grafu")}
                     onClick={() => removeSpaghettiSymbol(r.symbol, symbols)}
                   >
                     <X size={11} />
@@ -749,10 +744,10 @@ export function SpaghettiView({ standalone = false, onClose }) {
           <div className="spag-footer-right">
             {selected ? (
               <button type="button" className="spag-open-btn" onClick={() => openOnChart(selected)}>
-                Otevřít {baseOf(selected)} v grafu ↗
+                {tr("Otevřít")} {baseOf(selected)} {tr("v grafu ↗")}
               </button>
             ) : (
-              <span className="spag-hint">Zoom nebo posun přepočítá 0 % od levého okraje · dvojklik otevře graf</span>
+              <span className="spag-hint">{tr("Zoom nebo posun přepočítá 0 % od levého okraje · dvojklik otevře graf")}</span>
             )}
           </div>
         </footer>
@@ -787,7 +782,7 @@ export function SpaghettiOverlay() {
       tabIndex={-1}
       role="dialog"
       aria-modal="false"
-      aria-label="Relativní síla"
+      aria-label={tr("Relativní síla")}
     >
       <SpaghettiView standalone={false} onClose={() => setOpen(false)} />
     </section>

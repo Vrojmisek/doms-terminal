@@ -1,3 +1,5 @@
+import { useLanguage } from '../useLanguage.js';
+import { tr } from '../i18n.js';
 import React from 'react';
 import { sizesFor, useData, useUi } from '../store.js';
 import { order } from '../server.js';
@@ -5,6 +7,7 @@ import { baseOf, fmtSize } from '../format.js';
 
 /** One direction, four preset amounts: "Long | 100 | 250 | 500 | 1k". */
 export const TradeGroup = React.memo(function TradeGroup({ symbol, side, newsId = null }) {
+  useLanguage();
   const quickSizes = useUi((s) => sizesFor(s, symbol));
   // Subscribe only to the 4 buttons in THIS group (scalar bitmask) so unrelated orders/alerts don't re-render every button.
   const selectBusy = React.useMemo(() => {
@@ -32,8 +35,8 @@ export const TradeGroup = React.memo(function TradeGroup({ symbol, side, newsId 
             key={i}
             disabled={!canTrade || busy}
             onClick={() => order(symbol, side, usd, newsId)}
-            aria-label={`${label} ${baseOf(symbol)} za ${usd} USD`}
-            title={`${label} ${baseOf(symbol)} za $${usd}`}
+            aria-label={tr("{0} {1} za {2} USD", label, baseOf(symbol), usd)}
+            title={tr("{0} {1} za ${2}", label, baseOf(symbol), usd)}
           >
             {busy ? '…' : fmtSize(usd)}
           </button>

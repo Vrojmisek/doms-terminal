@@ -1,3 +1,4 @@
+import { tr, decimalPoint } from './i18n.js';
 const MINUS = '\u2212';
 const FLAT_EPS = 1e-12;
 const LABEL_PAD = 6;
@@ -30,13 +31,13 @@ export function measurePriceMove(startPrice, endPrice) {
  */
 export function formatRulerPercent(pct) {
   if (!isFiniteNumber(pct)) return '–';
-  if (Math.abs(pct) < FLAT_EPS) return '0,00 %';
+  if (Math.abs(pct) < FLAT_EPS) return tr("0,00 %");
 
   const abs = Math.abs(pct);
   let digits = 2;
   if (abs < 0.01) digits = abs < 0.001 ? 4 : 3;
 
-  const num = abs.toFixed(digits).replace('.', ',');
+  const num = abs.toFixed(digits).replace('.', decimalPoint);
   const sign = pct > 0 ? '+' : MINUS;
   return `${sign}${num} %`;
 }

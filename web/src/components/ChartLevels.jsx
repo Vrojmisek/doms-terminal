@@ -1,3 +1,5 @@
+import { useLanguage } from '../useLanguage.js';
+import { tr } from '../i18n.js';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { LineStyle } from 'lightweight-charts';
 import { GripHorizontal, LockKeyhole, Minus } from 'lucide-react';
@@ -23,28 +25,28 @@ function LevelEditor({ level, levels, onSelect, onClose, round }) {
     onClose();
   };
   return (
-    <dialog ref={ref} className="level-editor" aria-label="Upravit vodorovnou čáru" onCancel={onClose}>
+    <dialog ref={ref} className="level-editor" aria-label={tr("Upravit vodorovnou čáru")} onCancel={onClose}>
       <form onSubmit={save}>
-        <h3>Vodorovná čára · {level.symbol}</h3>
-        {levels.length > 1 && <label>Vybraná čára
+        <h3>{tr("Vodorovná čára ·")} {level.symbol}</h3>
+        {levels.length > 1 && <label>{tr("Vybraná čára")}
           <select value={level.id} onChange={(e) => onSelect(e.target.value)}>
-            {levels.map((l) => <option key={l.id} value={l.id}>{l.name || 'Úroveň'} · {l.price}</option>)}
+            {levels.map((l) => <option key={l.id} value={l.id}>{l.name || tr("Úroveň")} · {l.price}</option>)}
           </select>
         </label>}
-        <label>Cena<input autoFocus type="number" step="any" required value={draft.price} onChange={(e) => change({ price: e.target.value })} /></label>
-        <label>Název<input maxLength={40} value={draft.name} onChange={(e) => change({ name: e.target.value })} /></label>
-        <label>Barva<input type="color" value={draft.color} onChange={(e) => change({ color: e.target.value })} /></label>
-        <label>Tloušťka<select value={draft.width} onChange={(e) => change({ width: Number(e.target.value) })}>
+        <label>{tr("Cena")}<input autoFocus type="number" step="any" required value={draft.price} onChange={(e) => change({ price: e.target.value })} /></label>
+        <label>{tr("Název")}<input maxLength={40} value={draft.name} onChange={(e) => change({ name: e.target.value })} /></label>
+        <label>{tr("Barva")}<input type="color" value={draft.color} onChange={(e) => change({ color: e.target.value })} /></label>
+        <label>{tr("Tloušťka")}<select value={draft.width} onChange={(e) => change({ width: Number(e.target.value) })}>
           {[1, 2, 3, 4].map((w) => <option value={w} key={w}>{w} px</option>)}
         </select></label>
-        <label>Styl<select value={draft.style} onChange={(e) => change({ style: e.target.value })}>
-          <option value="solid">Plná</option><option value="dashed">Čárkovaná</option><option value="dotted">Tečkovaná</option>
+        <label>{tr("Styl")}<select value={draft.style} onChange={(e) => change({ style: e.target.value })}>
+          <option value="solid">{tr("Plná")}</option><option value="dashed">{tr("Čárkovaná")}</option><option value="dotted">{tr("Tečkovaná")}</option>
         </select></label>
-        <label>Zamknout posun<input type="checkbox" checked={draft.locked} onChange={(e) => change({ locked: e.target.checked })} /></label>
+        <label>{tr("Zamknout posun")}<input type="checkbox" checked={draft.locked} onChange={(e) => change({ locked: e.target.checked })} /></label>
         <div className="level-buttons">
-          <button type="button" onClick={() => { useUi.getState().removeLevel(level.id); onClose(); }}>Smazat</button>
-          <button type="button" onClick={onClose}>Zrušit</button>
-          <button disabled={!(round(Number(draft.price)) > 0)}>Uložit</button>
+          <button type="button" onClick={() => { useUi.getState().removeLevel(level.id); onClose(); }}>{tr("Smazat")}</button>
+          <button type="button" onClick={onClose}>{tr("Zrušit")}</button>
+          <button disabled={!(round(Number(draft.price)) > 0)}>{tr("Uložit")}</button>
         </div>
       </form>
     </dialog>
@@ -87,9 +89,9 @@ function LevelLine({ level, chartRef, seriesRef, boxRef, handles, syncRef, round
   };
   return (
     <button ref={handle} className="level-hit" hidden style={{ color: level.color }}
-      title={`Klikni pro výběr · Delete smaže · dvojklik upraví${level.locked ? ' · posun zamčený' : ' · přetáhni pro posun'} · pravé tlačítko: alert`}
-      aria-label={`Vodorovná čára ${level.name} na ${level.price}`}
-      aria-description="Kliknutím vybereš. Delete smaže, Enter nebo dvojklik upraví. Pravé tlačítko otevře nabídku s alertem."
+      title={tr("Klikni pro výběr · Delete smaže · dvojklik upraví{0} · pravé tlačítko: alert", level.locked ? ' ' + tr("· posun zamčený") : ' ' + tr("· přetáhni pro posun"))}
+      aria-label={tr("Vodorovná čára {0} na {1}", level.name, level.price)}
+      aria-description={tr("Kliknutím vybereš. Delete smaže, Enter nebo dvojklik upraví. Pravé tlačítko otevře nabídku s alertem.")}
       aria-keyshortcuts="Delete Enter"
       data-level-id={level.id}
       onClick={(e) => e.currentTarget.focus({ preventScroll: true })}
@@ -137,6 +139,7 @@ function LevelLine({ level, chartRef, seriesRef, boxRef, handles, syncRef, round
 }
 
 export const ChartLevels = React.memo(function ChartLevels({ chartRef, boxRef, seriesRef, symbol, trade = true }) {
+  useLanguage();
   const all = useUi((s) => s.levels);
   const levels = useMemo(() => all.filter((l) => l.symbol === symbol), [all, symbol]);
   const [selected, select] = useState(null);
@@ -231,9 +234,9 @@ export const ChartLevels = React.memo(function ChartLevels({ chartRef, boxRef, s
     if (next) boxRef.current?.dispatchEvent(new CustomEvent('chart:tool-activate', { detail: { tool: 'level' } }));
   };
   return <>
-    <button className="level-tool" title="Vložit vodorovnou čáru" aria-label="Vložit vodorovnou čáru" aria-pressed={placing}
+    <button className="level-tool" title={tr("Vložit vodorovnou čáru")} aria-label={tr("Vložit vodorovnou čáru")} aria-pressed={placing}
       onClick={togglePlacing}>
-      <Minus size={16} />{placing && 'Vyber cenu v grafu'}
+      <Minus size={16} />{placing && tr("Vyber cenu v grafu")}
     </button>
     {levels.map((level) => <LevelLine key={level.id} {...{ level, chartRef, boxRef, seriesRef, handles, syncRef, round }} onEdit={select} />)}
     <ChartMenu {...{ seriesRef, boxRef, symbol, trade }} onNewLevel={add} onEditLevel={select} onManageLevels={levels.length ? () => select(levels[0].id) : null} />

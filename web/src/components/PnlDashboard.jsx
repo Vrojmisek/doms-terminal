@@ -1,3 +1,4 @@
+import { tr, onLanguage, uiLocale } from '../i18n.js';
 import { TradeJournal } from './TradeJournal.jsx';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -21,9 +22,9 @@ const startOfDay = (t) => {
   d.setHours(0, 0, 0, 0);
   return d.getTime();
 };
-const dayLabel = (t) => new Date(t).toLocaleDateString('cs-CZ', { day: 'numeric', month: 'numeric' });
-const weekday = (t) => new Date(t).toLocaleDateString('cs-CZ', { weekday: 'short' });
-const dateTime = (t) => new Date(t).toLocaleString('cs-CZ', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
+const dayLabel = (t) => new Date(t).toLocaleDateString(uiLocale, { day: 'numeric', month: 'numeric' });
+const weekday = (t) => new Date(t).toLocaleDateString(uiLocale, { weekday: 'short' });
+const dateTime = (t) => new Date(t).toLocaleString(uiLocale, { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
 function duration(ms) {
   if (!(ms > 0)) return '';
   const m = Math.round(ms / 60_000);
@@ -34,24 +35,28 @@ function duration(ms) {
   return `${Math.floor(h / 24)} d ${h % 24} h`;
 }
 
-const PERIODS = [
-  ['today', 'Dnes'],
-  ['7', '7 dní'],
-  ['30', '30 dní'],
-];
-const SIDES = [
-  ['all', 'Vše'],
-  ['long', 'Long'],
-  ['short', 'Short'],
-];
-
-const ORIGINS = [
-  ['all', 'Vše'],
-  ['news', 'Ze zprávy'],
-  ['watchlist', 'Z watchlistu'],
-  ['manual', 'Bez zprávy'],
-  ['unknown', 'Neurčeno'],
-];
+let PERIODS;
+let SIDES;
+let ORIGINS;
+onLanguage(() => {
+  PERIODS = [
+    ['today', tr("Dnes")],
+    ['7', tr("7 dní")],
+    ['30', tr("30 dní")],
+  ];
+  SIDES = [
+    ['all', tr("Vše")],
+    ['long', 'Long'],
+    ['short', 'Short'],
+  ];
+  ORIGINS = [
+    ['all', tr("Vše")],
+    ['news', tr("Ze zprávy")],
+    ['watchlist', tr("Z watchlistu")],
+    ['manual', tr("Bez zprávy")],
+    ['unknown', tr("Neurčeno")],
+  ];
+});
 /** Count mixed positions with a news origin in the same group as the first recorded source. */
 // Opened from a watchlist pump/dump item ('wl:' ids) counts separately from real headlines.
 const originGroup = (o) => {
@@ -201,7 +206,7 @@ function OriginCompare({ trades, origins, trackingSince }) {
           r.react += o.news.reactionMs;
           r.reactN += 1;
         }
-        const name = o.news.source || 'Neznámý zdroj';
+        const name = o.news.source || tr("Neznámý zdroj");
         const s = sources.get(name) || { name, n: 0, pnl: 0, wins: 0 };
         s.n += 1;
         s.pnl += c.pnl;
@@ -211,19 +216,19 @@ function OriginCompare({ trades, origins, trackingSince }) {
     }
     return { g, sources: [...sources.values()].sort((a, b) => b.n - a.n) };
   }, [trades, origins]);
-  const since = trackingSince ? new Date(trackingSince).toLocaleString('cs-CZ', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : null;
+  const since = trackingSince ? new Date(trackingSince).toLocaleString(uiLocale, { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }) : null;
   const rate = (r) => (r.n ? `${Math.round((r.wins / r.n) * 100)} %` : '–');
   const rows = [
-    ['news', 'Ze zprávy', groups.g.news],
-    ...(groups.g.watchlist.n ? [['watchlist', 'Z watchlistu', groups.g.watchlist]] : []),
-    ['manual', 'Bez zprávy', groups.g.manual],
-    ['unknown', 'Neurčeno', groups.g.unknown],
+    ['news', tr("Ze zprávy"), groups.g.news],
+    ...(groups.g.watchlist.n ? [['watchlist', tr("Z watchlistu"), groups.g.watchlist]] : []),
+    ['manual', tr("Bez zprávy"), groups.g.manual],
+    ['unknown', tr("Neurčeno"), groups.g.unknown],
   ];
   return (
     <section className="pd-card">
       <h3>
-        Ze zpráv vs. bez zprávy
-        {since && <span className="pd-h-aside">sledováno od {since}</span>}
+        {tr("Ze zpráv vs. bez zprávy")}
+        {since && <span className="pd-h-aside">{tr("sledováno od")} {since}</span>}
       </h3>
       <div className="pd-origin">
         {rows.map(([k, label, r]) => (
@@ -231,8 +236,8 @@ function OriginCompare({ trades, origins, trackingSince }) {
             <span className="pd-origin-label">{label}</span>
             <b className={tone(r.pnl)}>{r.n ? money(r.pnl) : '–'}</b>
             <span className="pd-origin-sub">
-              {r.n} obch. · úspěšnost {rate(r)}
-              {k === 'news' && r.reactN ? ` · reakce ⌀ ${(r.react / r.reactN / 1000).toFixed(1)} s` : ''}
+              {r.n} {tr("obch. · úspěšnost")} {rate(r)}
+              {k === 'news' && r.reactN ? ' ' + tr("· reakce ⌀ {0} s", (r.react / r.reactN / 1000).toFixed(1)) : ''}
             </span>
           </div>
         ))}
@@ -247,22 +252,22 @@ function OriginCompare({ trades, origins, trackingSince }) {
         </div>
       )}
       <p className="pd-origin-note">
-        Za „ze zprávy“ se počítá jen obchod otevřený tlačítky přímo u té zprávy; tlačítka u upozornění z watchlistu se počítají zvlášť. Zdroj se určuje při vstupu do virtuální pozice.
+        {tr("Za „ze zprávy“ se počítá jen obchod otevřený tlačítky přímo u té zprávy; tlačítka u upozornění z watchlistu se počítají zvlášť. Zdroj se určuje při vstupu do virtuální pozice.")}
       </p>
     </section>
   );
 }
 
 function OriginCell({ o }) {
-  if (!o || o.status === 'unknown') return <span className="muted" title="Otevřeno před začátkem sledování nebo nejde ověřit">–</span>;
-  if (o.status === 'manual') return <span className="pd-origin-none">Bez zprávy</span>;
+  if (!o || o.status === 'unknown') return <span className="muted" title={tr("Otevřeno před začátkem sledování nebo nejde ověřit")}>–</span>;
+  if (o.status === 'manual') return <span className="pd-origin-none">{tr("Bez zprávy")}</span>;
   const n = o.news || {};
   const title = n.title || '';
   const text = title.length > 70 ? `${title.slice(0, 68)}…` : title;
   const react = Number.isFinite(n.reactionMs) ? `+${(n.reactionMs / 1000).toFixed(1)} s` : null;
   return (
-    <span className="pd-origin-news" title={`${n.source || ''}: ${title}${o.status === 'mixed' ? ` (pozice má vstupy z více zdrojů)` : ''}`}>
-      <span className="pd-origin-src">{n.source || 'Zpráva'}</span>
+    <span className="pd-origin-news" title={`${n.source || ''}: ${title}${o.status === 'mixed' ? ' ' + tr("(pozice má vstupy z více zdrojů)") : ''}`}>
+      <span className="pd-origin-src">{n.source || tr("Zpráva")}</span>
       {n.link ? (
         <a href={n.link} target="_blank" rel="noreferrer noopener">
           {text}
@@ -271,7 +276,7 @@ function OriginCell({ o }) {
         <span>{text}</span>
       )}
       {react && <small className="mono">{react}</small>}
-      {o.status === 'mixed' && <small>část</small>}
+      {o.status === 'mixed' && <small>{tr("část")}</small>}
     </span>
   );
 }
@@ -333,7 +338,7 @@ function EquityChart({ stats }) {
 
   return (
     <div ref={ref} className="pd-chart" style={{ height: H }}>
-      <svg width={width} height={H} onPointerMove={onMove} onPointerLeave={() => setHover(null)} role="img" aria-label="Kumulativní PnL">
+      <svg width={width} height={H} onPointerMove={onMove} onPointerLeave={() => setHover(null)} role="img" aria-label={tr("Kumulativní PnL")}>
         <defs>
           <clipPath id="pd-above">
             <rect x="0" y="0" width={width} height={zero} />
@@ -374,7 +379,7 @@ function EquityChart({ stats }) {
             <b className={tone(hover.c.pnl)}> {money(hover.c.pnl)}</b>
           </div>
           <div className="pd-tip-sub">
-            Celkem <b className={tone(hover.cum)}>{money(hover.cum)}</b>
+            {tr("Celkem")} <b className={tone(hover.cum)}>{money(hover.cum)}</b>
           </div>
         </Tooltip>
       )}
@@ -399,7 +404,7 @@ function BucketBars({ stats, selected, onSelect, height = 180, compact = false }
 
   return (
     <div ref={ref} className="pd-chart" style={{ height }}>
-      <svg width={width} height={height} role="img" aria-label={stats.hourly ? 'PnL po hodinách' : 'PnL po dnech'}>
+      <svg width={width} height={height} role="img" aria-label={stats.hourly ? tr("PnL po hodinách") : tr("PnL po dnech")}>
         {!compact &&
           ticks.map((v) => (
             <g key={v}>
@@ -446,9 +451,9 @@ function BucketBars({ stats, selected, onSelect, height = 180, compact = false }
             <b className={tone(hover.d.pnl)}>{money(hover.d.pnl)}</b>
           </div>
           <div className="pd-tip-sub">
-            {hover.d.n ? `${hover.d.n} obchodů · ${Math.round((hover.d.wins / hover.d.n) * 100)} % v zisku` : 'bez obchodů'}
+            {hover.d.n ? tr("{0} obchodů · {1} % v zisku", hover.d.n, Math.round((hover.d.wins / hover.d.n) * 100)) : tr("bez obchodů")}
           </div>
-          {hover.d.n > 0 && onSelect && <div className="pd-tip-sub">Klikni pro obchody dne</div>}
+          {hover.d.n > 0 && onSelect && <div className="pd-tip-sub">{tr("Klikni pro obchody dne")}</div>}
         </Tooltip>
       )}
     </div>
@@ -461,20 +466,20 @@ function CoinBars({ stats, selected, onSelect }) {
   const rows = stats.coins;
   const list = showAll || rows.length <= 12 ? rows : [...rows.slice(0, 6), null, ...rows.slice(-6)];
   const max = Math.max(1e-9, ...rows.map((r) => Math.abs(r.pnl)));
-  if (!rows.length) return <div className="pd-empty">Žádné obchody</div>;
+  if (!rows.length) return <div className="pd-empty">{tr("Žádné obchody")}</div>;
   return (
     <div className="pd-coins">
       {list.map((r, i) =>
         r === null ? (
           <button key="more" className="pd-more" onClick={() => setShowAll(true)}>
-            … dalších {rows.length - 12} coinů
+            {tr("… dalších")} {rows.length - 12} {tr("akcií")}
           </button>
         ) : (
           <button
             key={r.symbol}
             className={`pd-coin ${selected === r.symbol ? 'on' : ''} ${selected && selected !== r.symbol ? 'dim' : ''}`}
             onClick={() => onSelect(selected === r.symbol ? null : r.symbol)}
-            title={`${baseOf(r.symbol)}: ${r.n} obchodů, ${Math.round((r.wins / r.n) * 100)} % v zisku`}
+            title={tr("{0}: {1} obchodů, {2} % v zisku", baseOf(r.symbol), r.n, Math.round((r.wins / r.n) * 100))}
           >
             <span className="pd-coin-name">{baseOf(r.symbol)}</span>
             <span className="pd-coin-track">
@@ -506,11 +511,11 @@ function TradeList({ trades, maxAbs, origins }) {
   useEffect(() => setLimit(100), [trades]);
   return (
     <>
-      <div className="pd-seg small" role="radiogroup" aria-label="Řazení">
+      <div className="pd-seg small" role="radiogroup" aria-label={tr("Řazení")}>
         {[
-          ['time', 'Nejnovější'],
-          ['best', 'Nejlepší'],
-          ['worst', 'Nejhorší'],
+          ['time', tr("Nejnovější")],
+          ['best', tr("Nejlepší")],
+          ['worst', tr("Nejhorší")],
         ].map(([v, l]) => (
           <button key={v} role="radio" aria-checked={sort === v} className={sort === v ? 'on' : ''} onClick={() => setSort(v)}>
             {l}
@@ -521,15 +526,15 @@ function TradeList({ trades, maxAbs, origins }) {
         <table className="table pd-table">
           <thead>
             <tr>
-              <th>Zavřeno</th>
-              <th>Akcie</th>
-              <th>Směr</th>
-              <th className="num">Vstup → Výstup</th>
-              <th className="num">Pohyb</th>
-              <th className="num">Velikost</th>
-              <th className="num">Poplatky</th>
+              <th>{tr("Zavřeno")}</th>
+              <th>{tr("Akcie")}</th>
+              <th>{tr("Směr")}</th>
+              <th className="num">{tr("Vstup → Výstup")}</th>
+              <th className="num">{tr("Pohyb")}</th>
+              <th className="num">{tr("Velikost")}</th>
+              <th className="num">{tr("Poplatky")}</th>
               <th className="num">PnL</th>
-              <th>Zpráva</th>
+              <th>{tr("Zpráva")}</th>
             </tr>
           </thead>
           <tbody>
@@ -577,7 +582,7 @@ function TradeList({ trades, maxAbs, origins }) {
         </table>
         {sorted.length > limit && (
           <button className="ghost-button pd-load" onClick={() => setLimit((l) => l + 200)}>
-            Další obchody ({sorted.length - limit})
+            {tr("Další obchody (")}{sorted.length - limit})
           </button>
         )}
       </div>
@@ -635,29 +640,29 @@ function Dashboard() {
     <div className="pd">
       <header className="pd-head">
         <Dialog.Title className="pd-title">
-          <BarChart3 size={17} /> {journal?'Obchodní deník':'Přehled PnL'}
+          <BarChart3 size={17} /> {journal ? tr("Obchodní deník") : tr("Přehled PnL")}
         </Dialog.Title>
-        <button className="journal-switch" onClick={()=>setJournal(v=>!v)}>{journal?'← Přehled PnL':'Obchodní deník'}</button>
-        {journal && <span className="journal-note">Každý řádek představuje jeden výstup včetně částečného uzavření.</span>}
-        {!journal && <><Segmented options={PERIODS} value={period} onChange={setPeriod} label="Období" />
-        <Segmented options={SIDES} value={side} onChange={setSide} label="Směr" />
-        {origins && <Segmented options={ORIGINS} value={origin} onChange={setOrigin} label="Původ obchodu" />}
-        <span className="pd-note">Uzavřené virtuální obchody · PnL po poplatcích</span></>}
+        <button className="journal-switch" onClick={() => setJournal(v => !v)}>{journal ? tr("← Přehled PnL") : tr("Obchodní deník")}</button>
+        {journal && <span className="journal-note">{tr("Každý řádek představuje jeden výstup včetně částečného uzavření.")}</span>}
+        {!journal && <><Segmented options={PERIODS} value={period} onChange={setPeriod} label={tr("Období")} />
+        <Segmented options={SIDES} value={side} onChange={setSide} label={tr("Směr")} />
+        {origins && <Segmented options={ORIGINS} value={origin} onChange={setOrigin} label={tr("Původ obchodu")} />}
+        <span className="pd-note">{tr("Uzavřené virtuální obchody · PnL po poplatcích")}</span></>}
       </header>
 
       {journal ? <div className="pd-scroll journal-scroll"><TradeJournal /></div> : <div className="pd-scroll">
         <PnlExport />
         <section className="pd-hero">
           <div className="pd-hero-main">
-            <span className="pd-hero-label">Čistý zisk / ztráta</span>
+            <span className="pd-hero-label">{tr("Čistý zisk / ztráta")}</span>
             <span className={`pd-hero-value ${tone(stats.total)}`}>{money(stats.total)}</span>
             <span className="pd-hero-sub">
-              {stats.n} obchodů · poplatky ${stats.fees.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              {stats.greenDays != null && stats.activeDays > 0 && ` · ${stats.greenDays} z ${stats.activeDays} dní v zisku`}
+              {stats.n} {tr("obchodů · poplatky $")}{stats.fees.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              {stats.greenDays != null && stats.activeDays > 0 && ' ' + tr("· {0} z {1} dní v zisku", stats.greenDays, stats.activeDays)}
             </span>
           </div>
           <dl className="pd-kpis">
-            <Kpi label="Úspěšnost" value={stats.winRate == null ? '–' : `${stats.winRate.toFixed(0)} %`} sub={`${stats.wins} výher · ${stats.losses} ztrát`}>
+            <Kpi label={tr("Úspěšnost")} value={stats.winRate == null ? '–' : `${stats.winRate.toFixed(0)} %`} sub={tr("{0} výher · {1} ztrát", stats.wins, stats.losses)}>
               <span className="pd-meter">
                 <i style={{ width: `${stats.winRate || 0}%` }} />
               </span>
@@ -666,21 +671,21 @@ function Dashboard() {
               label="Profit factor"
               value={stats.profitFactor == null ? '–' : stats.profitFactor.toFixed(2)}
               valueTone={stats.profitFactor == null ? '' : stats.profitFactor >= 1 ? 'up' : 'down'}
-              sub="zisky ÷ ztráty"
+              sub={tr("zisky ÷ ztráty")}
             />
-            <Kpi label="Průměrný obchod" value={money(stats.n ? stats.total / stats.n : null)} valueTone={tone(stats.total)} sub={
+            <Kpi label={tr("Průměrný obchod")} value={money(stats.n ? stats.total / stats.n : null)} valueTone={tone(stats.total)} sub={
               <>
                 <span className="up">{money(stats.avgWin)}</span> / <span className="down">{money(stats.avgLoss)}</span>
               </>
             } />
             <Kpi
-              label="Nejlepší obchod"
+              label={tr("Nejlepší obchod")}
               value={money(stats.best?.pnl)}
               valueTone={tone(stats.best?.pnl)}
               sub={stats.best ? `${baseOf(stats.best.symbol)} · ${dayLabel(stats.best.time)}` : ''}
             />
             <Kpi
-              label="Nejhorší obchod"
+              label={tr("Nejhorší obchod")}
               value={money(stats.worst?.pnl)}
               valueTone={tone(stats.worst?.pnl)}
               sub={stats.worst ? `${baseOf(stats.worst.symbol)} · ${dayLabel(stats.worst.time)}` : ''}
@@ -690,19 +695,19 @@ function Dashboard() {
         </section>
 
         {stats.n === 0 ? (
-          <div className="pd-empty big">V tomto období žádné uzavřené obchody.</div>
+          <div className="pd-empty big">{tr("V tomto období žádné uzavřené obchody.")}</div>
         ) : (
           <>
             {origins && base.n > 0 && <OriginCompare trades={base.trades} origins={origins} trackingSince={originsState.data.trackingSince} />}
             <section className="pd-card">
-              <h3>Vývoj zisku</h3>
+              <h3>{tr("Vývoj zisku")}</h3>
               <EquityChart stats={stats} />
             </section>
 
             <div className="pd-grid2">
               <section className="pd-card">
                 <h3>
-                  {stats.hourly ? 'Po hodinách' : 'Po dnech'}
+                  {stats.hourly ? tr("Po hodinách") : tr("Po dnech")}
                   {day != null && (
                     <button className="pd-chip" onClick={() => setDay(null)}>
                       {stats.hourly ? `${new Date(day).getHours()}:00` : dayLabel(day)} <X size={12} />
@@ -713,7 +718,7 @@ function Dashboard() {
               </section>
               <section className="pd-card">
                 <h3>
-                  Podle akcie
+                  {tr("Podle akcie")}
                   {coin && (
                     <button className="pd-chip" onClick={() => setCoin(null)}>
                       {baseOf(coin)} <X size={12} />
@@ -726,13 +731,13 @@ function Dashboard() {
 
             <section className="pd-card">
               <h3>
-                Obchody
+                {tr("Obchody")}
                 <span className="pd-h-aside">
                   {listed.length} · <b className={tone(listedPnl)}>{money(listedPnl)}</b>
                 </span>
                 {(day != null || coin) && (
                   <button className="pd-chip" onClick={() => (setDay(null), setCoin(null))}>
-                    Zrušit filtr <X size={12} />
+                    {tr("Zrušit filtr")} <X size={12} />
                   </button>
                 )}
               </h3>
@@ -755,7 +760,7 @@ export function PnlDashboard() {
         <Dialog.Content className="dialog pd-dialog" aria-describedby={undefined}>
           {open && <Dashboard />}
           <Dialog.Close asChild>
-            <button className="icon-button dialog-close" aria-label="Zavřít">
+            <button className="icon-button dialog-close" aria-label={tr("Zavřít")}>
               <X size={16} />
             </button>
           </Dialog.Close>
@@ -776,25 +781,25 @@ export function PnlSummary() {
     <div className="pd-summary">
       <div className="pd-summary-row">
         {[
-          ['Dnes', today.total, today.n],
-          ['7 dní', week.total, week.n],
-          ['30 dní', stats.total, stats.n],
+          [tr("Dnes"), today.total, today.n],
+          [tr("7 dní"), week.total, week.n],
+          [tr("30 dní"), stats.total, stats.n],
         ].map(([l, v, n]) => (
           <button key={l} className="pd-sum" onClick={open}>
             <span>{l}</span>
             <b className={tone(v)}>{money(v)}</b>
-            <small>{n} obchodů</small>
+            <small>{n} {tr("obchodů")}</small>
           </button>
         ))}
         <div className="pd-sum static">
-          <span>Úspěšnost</span>
+          <span>{tr("Úspěšnost")}</span>
           <b>{stats.winRate == null ? '–' : `${stats.winRate.toFixed(0)} %`}</b>
           <small>
             PF {stats.profitFactor == null ? '–' : stats.profitFactor.toFixed(2)}
           </small>
         </div>
         <button className="pd-open" onClick={open}>
-          <Maximize2 size={15} /> Otevřít přehled
+          <Maximize2 size={15} /> {tr("Otevřít přehled")}
         </button>
       </div>
       <BucketBars stats={stats} height={90} compact />

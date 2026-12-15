@@ -1,3 +1,4 @@
+import { tr, onLanguage, decimalPoint } from '../i18n.js';
 import React from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { AlertTriangle, CheckCircle2, Loader2, Plus, X } from 'lucide-react';
@@ -16,12 +17,15 @@ const PRESETS = [
   { id: '50-25-25', label: '50 / 25 / 25', pcts: [50, 25, 25] },
 ];
 
-const MSG = {
-  price: 'Zadej cenu větší než 0.',
-  pct: 'Zadej podíl větší než 0 a nejvýše 100 %.',
-  total: 'Rozděl celých 100 % pozice.',
-  failed: 'Stop loss se nepodařilo uložit. Zkontroluj skutečný stav příkazů.',
-};
+let MSG;
+onLanguage(() => {
+  MSG = {
+    price: tr("Zadej cenu větší než 0."),
+    pct: tr("Zadej podíl větší než 0 a nejvýše 100 %."),
+    total: tr("Rozděl celých 100 % pozice."),
+    failed: tr("Stop loss se nepodařilo uložit. Zkontroluj skutečný stav příkazů."),
+  };
+});
 
 /** String for an input from a number/string that came from the controller (no exponent notation). */
 function plain(v) {
@@ -43,7 +47,7 @@ function toNum(s) {
 const cleanInput = (v) => v.replace(/[^0-9.,]/g, '');
 
 function fmtTotal(n) {
-  return String(Number(n.toFixed(4))).replace('.', ',');
+  return String(Number(n.toFixed(4))).replace('.', decimalPoint);
 }
 
 function checkField(field, value) {
@@ -228,17 +232,17 @@ function StopLossForm({ levels, symbol, side, positionSize, currentPrice, busy, 
   return (
     <form className="split-sl-form" onSubmit={submit} noValidate aria-busy={locked || undefined}>
       <header className="split-sl-head">
-        <Dialog.Title className="split-sl-title">Úrovně stop lossu</Dialog.Title>
+        <Dialog.Title className="split-sl-title">{tr("Úrovně stop lossu")}</Dialog.Title>
         <div className="split-sl-meta">
           <span className={`split-sl-side ${long ? 'long' : 'short'}`}>{long ? 'LONG' : 'SHORT'}</span>
           <b className="mono">{symbol}</b>
           {positionSize != null && positionSize !== '' && (
-            <span className="split-sl-fact mono" title="Velikost pozice">
+            <span className="split-sl-fact mono" title={tr("Velikost pozice")}>
               {String(positionSize)}
             </span>
           )}
           {Number.isFinite(currentPrice) && (
-            <span className="split-sl-fact mono" title="Aktuální cena">
+            <span className="split-sl-fact mono" title={tr("Aktuální cena")}>
               {fmtPrice(currentPrice)}
             </span>
           )}
@@ -246,11 +250,11 @@ function StopLossForm({ levels, symbol, side, positionSize, currentPrice, busy, 
       </header>
 
       <Dialog.Description className="split-sl-hint">
-        Procenta se počítají z aktuální velikosti pozice. Při uložení se převedou na množství; po provedení části se zbývající příkazy zobrazí podle skutečného stavu.
+        {tr("Procenta se počítají z aktuální velikosti pozice. Při uložení se převedou na množství; po provedení části se zbývající příkazy zobrazí podle skutečného stavu.")}
       </Dialog.Description>
 
       <div className="split-sl-presets">
-        <div className="segmented" role="group" aria-label="Předvolby rozdělení">
+        <div className="segmented" role="group" aria-label={tr("Předvolby rozdělení")}>
           {PRESETS.map((p) => (
             <button key={p.id} type="button" className={presetOn(p.pcts) ? 'on' : ''} aria-pressed={presetOn(p.pcts)} disabled={locked} onClick={() => applyPreset(p.pcts)}>
               {p.label}
@@ -261,25 +265,25 @@ function StopLossForm({ levels, symbol, side, positionSize, currentPrice, busy, 
 
       <div className="split-sl-cols" aria-hidden="true">
         <span />
-        <span>Spouštěcí cena</span>
-        <span>Část pozice (%)</span>
+        <span>{tr("Spouštěcí cena")}</span>
+        <span>{tr("Část pozice (%)")}</span>
         <span />
       </div>
 
-      <div className="split-sl-rows" role="group" aria-label="Úrovně stop lossu">
+      <div className="split-sl-rows" role="group" aria-label={tr("Úrovně stop lossu")}>
         {rows.map((row, i) => {
           const err = errors[row.uid] || {};
           const priceErrId = `${ids.saveErr}-p${row.uid}`;
           const pctErrId = `${ids.saveErr}-q${row.uid}`;
           const pctDesc = [err.pct ? pctErrId : '', totalMsg ? ids.totalMsg : ''].filter(Boolean).join(' ') || undefined;
           return (
-            <div key={row.uid} className="split-sl-row" role="group" aria-label={`Úroveň ${i + 1}`}>
+            <div key={row.uid} className="split-sl-row" role="group" aria-label={tr("Úroveň {0}", i + 1)}>
               <span className="split-sl-idx mono" aria-hidden="true">
                 {i + 1}
               </span>
               <div className="split-sl-field">
                 <label className="split-sl-sr" htmlFor={`${priceErrId}-in`}>
-                  Spouštěcí cena, úroveň {i + 1}
+                  {tr("Spouštěcí cena, úroveň")} {i + 1}
                 </label>
                 <input
                   id={`${priceErrId}-in`}
@@ -303,7 +307,7 @@ function StopLossForm({ levels, symbol, side, positionSize, currentPrice, busy, 
               </div>
               <div className="split-sl-field">
                 <label className="split-sl-sr" htmlFor={`${pctErrId}-in`}>
-                  Část pozice (%), úroveň {i + 1}
+                  {tr("Část pozice (%), úroveň")} {i + 1}
                 </label>
                 <span className={`split-sl-pct ${err.pct ? 'invalid' : ''}`}>
                   <input
@@ -333,8 +337,8 @@ function StopLossForm({ levels, symbol, side, positionSize, currentPrice, busy, 
                 className="icon-button small split-sl-del"
                 disabled={locked || rows.length <= 1}
                 onClick={() => removeRow(i)}
-                aria-label={`Odebrat úroveň ${i + 1}`}
-                title="Odebrat úroveň"
+                aria-label={tr("Odebrat úroveň {0}", i + 1)}
+                title={tr("Odebrat úroveň")}
               >
                 <X size={14} />
               </button>
@@ -361,11 +365,11 @@ function StopLossForm({ levels, symbol, side, positionSize, currentPrice, busy, 
 
       <div className="split-sl-sumline">
         <button type="button" className="ghost-button" disabled={locked || atMax} onClick={addRow} aria-describedby={atMax ? ids.maxHint : undefined}>
-          <Plus size={13} aria-hidden="true" /> Přidat úroveň
+          <Plus size={13} aria-hidden="true" /> {tr("Přidat úroveň")}
         </button>
         <span className={`split-sl-total mono ${full ? 'ok' : 'warn'}`}>
           {full ? <CheckCircle2 size={13} aria-hidden="true" /> : <AlertTriangle size={13} aria-hidden="true" />}
-          Celkem {fmtTotal(total)} %
+          {tr("Celkem")} {fmtTotal(total)} %
         </span>
       </div>
       <p className="split-sl-sub">
@@ -374,7 +378,7 @@ function StopLossForm({ levels, symbol, side, positionSize, currentPrice, busy, 
         </span>
         {atMax && (
           <span id={ids.maxHint} className="split-sl-note">
-            Nejvýše {MAX_ROWS} úrovní.
+            {tr("Nejvýše")} {MAX_ROWS} {tr("úrovní.")}
           </span>
         )}
       </p>
@@ -388,15 +392,15 @@ function StopLossForm({ levels, symbol, side, positionSize, currentPrice, busy, 
 
       <footer className="split-sl-foot">
         <button type="button" className="ghost-button" disabled={saving} onClick={() => onOpenChange(false)}>
-          Zpět
+          {tr("Zpět")}
         </button>
         <button type="submit" className="split-sl-save" disabled={locked}>
           {locked ? (
             <>
-              <Loader2 size={13} className="split-sl-spin" aria-hidden="true" /> Ukládám…
+              <Loader2 size={13} className="split-sl-spin" aria-hidden="true" /> {tr("Ukládám…")}
             </>
           ) : (
-            'Uložit stop loss'
+            tr("Uložit stop loss")
           )}
         </button>
       </footer>
@@ -453,7 +457,7 @@ export function StopLossDialog({ open, onOpenChange, symbol, side, levels, posit
             setSaving={setSaving}
           />
           <Dialog.Close asChild>
-            <button type="button" className="icon-button dialog-close" aria-label="Zavřít" disabled={saving}>
+            <button type="button" className="icon-button dialog-close" aria-label={tr("Zavřít")} disabled={saving}>
               <X size={16} />
             </button>
           </Dialog.Close>

@@ -1,3 +1,5 @@
+import { tr } from '../i18n.js';
+import { message } from '../translate-message.js';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { LineStyle } from 'lightweight-charts';
 import { useData, useUi } from '../store.js';
@@ -394,7 +396,7 @@ function PositionContent({ chartRef, seriesRef, boxRef, symbol, theme }) {
       expectedSize: position.sizeStr,
     });
     if (!res?.ok) {
-      const msg = res?.msg || 'Stop loss se nepodařilo uložit. Zkontroluj skutečný stav příkazů.';
+      const msg = message(res?.msg) || tr("Stop loss se nepodařilo uložit. Zkontroluj skutečný stav příkazů.");
       setDialogError(msg);
       return { ok: false, msg };
     }
@@ -452,8 +454,8 @@ function PositionContent({ chartRef, seriesRef, boxRef, symbol, theme }) {
         <span aria-hidden="true" ref={pulseRef} className={`entry-pulse ${long ? 'long' : 'short'}`} />
         <svg className={`pos-entry-link ${long ? 'long' : 'short'}`} aria-hidden="true"><path ref={entryConnector} /></svg>
         <button type="button" ref={pills.entry} className={`pos-pill entry ${long ? 'long' : 'short'}`}
-          title={`Spravovat pozici · vstup ${fmtPrice(position.entry)} · SL kryje ${covered} %`}
-          aria-label={`Spravovat ${symbol} · ${position.sizeStr} · SL kryje ${covered} %`}
+          title={tr("Spravovat pozici · vstup {0} · SL kryje {1} %", fmtPrice(position.entry), covered)}
+          aria-label={tr("Spravovat {0} · {1} · SL kryje {2} %", symbol, position.sizeStr, covered)}
           onClick={showManagement} onContextMenu={forwardMenu}>
           <span className="pos-side">{long ? 'LONG' : 'SHORT'}</span>
           <span className="pos-size">{position.sizeStr}</span>
@@ -510,7 +512,7 @@ function PositionContent({ chartRef, seriesRef, boxRef, symbol, theme }) {
       </div>
       {drag && !drag.sent && live > 0 && (() => {
         const part = [...splitSls, ...splitTps].find(o => o.orderId === drag.orderId);
-        return <div className="drag-impact">{fmtPrice(drag.price)} · {fmtPct((drag.price / live - 1) * 100)} od ceny · odhad PnL {fmtUsd(pnlAt(drag.price, part?.qtyNum))}</div>;
+        return <div className="drag-impact">{fmtPrice(drag.price)} · {fmtPct((drag.price / live - 1) * 100)} {tr("od ceny · odhad PnL")} {fmtUsd(pnlAt(drag.price, part?.qtyNum))}</div>;
       })()}
       <StopLossDialog
         open={dialogOpen}

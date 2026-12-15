@@ -1,3 +1,5 @@
+import { tr, decimalPoint } from '../i18n.js';
+import { message } from '../translate-message.js';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { LineStyle } from 'lightweight-charts';
 import { Bell, BellOff, Crosshair, Minus, ShieldAlert, SlidersHorizontal, X } from 'lucide-react';
@@ -167,12 +169,12 @@ function AlertContent({ chartRef, seriesRef, boxRef, symbol, theme }) {
             ref={(el) => (el ? pills.current.set(a.id, el) : pills.current.delete(a.id))}
             className={`pos-pill alert ${pending[`alert:${a.id}`] ? 'busy' : ''}`}
           >
-            <span className="pos-grip" onPointerDown={startDrag(a)} title="Přetáhni pro posun alertu">
+            <span className="pos-grip" onPointerDown={startDrag(a)} title={tr("Přetáhni pro posun alertu")}>
               <Bell size={12} />
               {fmtPrice(a.price)}
               {dist != null && <span className="alert-dist">{fmtPct(dist)}</span>}
             </span>
-            <button className="pos-x" onClick={() => removeAlert(a)} aria-label="Smazat alert">
+            <button className="pos-x" onClick={() => removeAlert(a)} aria-label={tr("Smazat alert")}>
               <X size={12} />
             </button>
           </div>
@@ -303,7 +305,7 @@ export function ChartMenu({ seriesRef, boxRef, symbol, trade = true, onNewLevel,
 
   if (menu.levelId) return (<>
     {marker}
-    <div ref={ref} className="chart-menu level-menu" role="menu" aria-label="Vodorovná čára"
+    <div ref={ref} className="chart-menu level-menu" role="menu" aria-label={tr("Vodorovná čára")}
       onContextMenu={(e) => e.preventDefault()}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
@@ -321,16 +323,16 @@ export function ChartMenu({ seriesRef, boxRef, symbol, trade = true, onNewLevel,
       }}>
       <div className="cm-head"><Minus size={13} /> {baseOf(symbol)} {fmtPrice(p)}</div>
       <button type="button" className="cm-item alert" role="menuitem" tabIndex={-1} onClick={run(() => addAlert(symbol, p))}>
-        <Bell size={14} /> Přidat cenový alert
+        <Bell size={14} /> {tr("Přidat cenový alert")}
       </button>
       <button type="button" className="cm-item" role="menuitem" tabIndex={-1} onClick={run(() => onEditLevel?.(menu.levelId))}>
-        <SlidersHorizontal size={14} /> Upravit čáru
+        <SlidersHorizontal size={14} /> {tr("Upravit čáru")}
       </button>
       <button type="button" className="cm-item" role="menuitem" tabIndex={-1} onClick={run(() => {
         useUi.getState().removeLevel(menu.levelId);
         boxRef.current?.parentElement.querySelector('.level-tool')?.focus({ preventScroll: true });
       })}>
-        <X size={14} /> Smazat čáru
+        <X size={14} /> {tr("Smazat čáru")}
       </button>
     </div>
   </>);
@@ -349,39 +351,39 @@ export function ChartMenu({ seriesRef, boxRef, symbol, trade = true, onNewLevel,
     const be = breakEvenPrice(position, market?.tickSize, fee);
     const beDisabled = !be || !live || (long ? be >= live : be <= live) ||
       (position.sl && (long ? position.sl >= be : position.sl <= be)) || splits.length > 0;
-    const hint = splits.length ? 'Rozdělené SL zachováš v nabídce Další.' :
-      beDisabled ? 'Cena ještě nedosáhla cíle nebo je současný SL výhodnější.' :
-      `SL na ${fmtPrice(be)} pro celou pozici${fee ? ' včetně odhadu poplatků' : ''}`;
+    const hint = splits.length ? tr("Rozdělené SL zachováš v nabídce Další.") :
+      beDisabled ? tr("Cena ještě nedosáhla cíle nebo je současný SL výhodnější.") :
+      tr("SL na {0} pro celou pozici{1}", fmtPrice(be), fee ? ' ' + tr("včetně odhadu poplatků") : '');
     const beButton = <button type="button" className="cm-be" disabled={!canTrade || slBusy || beDisabled}
       onClick={run(() => setQuickSl(symbol, be, 100, position, { entry: position.entry, sl: position.sl, fee }))} title={hint}
-      aria-label={`Stop loss na vstup ${be ? fmtPrice(be) : ''}`}>BE{fee ? '+' : ''}</button>;
+      aria-label={tr("Stop loss na vstup {0}", be ? fmtPrice(be) : '')}>BE{fee ? '+' : ''}</button>;
     tpsl = (
       <>
         <div className="cm-head cm-trade-head">
           <span title={`${symbol} · ${fmtPrice(p)}`}>{preview || `${baseOf(symbol)} ${long ? 'Long' : 'Short'} ${position.sizeStr} · ${fmtPrice(p)}`}</span>
           {beButton}
-          <button type="button" className="cm-more" aria-expanded={more} onClick={() => { setMore(!more); setPreview(''); }}>{more ? 'Zpět' : 'Další…'}</button>
+          <button type="button" className="cm-more" aria-expanded={more} onClick={() => { setMore(!more); setPreview(''); }}>{more ? tr("Zpět") : tr("Další…")}</button>
         </div>
-        {more && <div className="cm-label">SL kryje {coverage.hasFullSl ? 100 : Math.min(100, Math.floor(coverage.coveragePct))} % · {hint}</div>}
-        {!more && !menu.entry && menu.isTp && <div className={`cm-row cm-tp-row ${validTp ? '' : 'cm-row-off'}`} role="group" aria-label={`Take profit na ${fmtPrice(p)}`}>
+        {more && <div className="cm-label">{tr("SL kryje")} {coverage.hasFullSl ? 100 : Math.min(100, Math.floor(coverage.coveragePct))} % · {hint}</div>}
+        {!more && !menu.entry && menu.isTp && <div className={`cm-row cm-tp-row ${validTp ? '' : 'cm-row-off'}`} role="group" aria-label={tr("Take profit na {0}", fmtPrice(p))}>
           <span>Take profit</span>
           {[25, 50, 75, 100].map((pct) => (
             <button type="button" key={pct} className="cm-pct"
               disabled={!canTrade || tpBusy || !validTp}
-              aria-label={`Dát take profit ${pct} % pozice na ${fmtPrice(p)}`}
-              title={validTp ? `TP ${pct} % pozice na ${fmtPrice(p)} · odhad ${fmtUsd(pnl * (pct / 100))}` : `TP musí být ${long ? 'nad' : 'pod'} aktuální cenou`}
+              aria-label={tr("Dát take profit {0} % pozice na {1}", pct, fmtPrice(p))}
+              title={validTp ? tr("TP {0} % pozice na {1} · odhad {2}", pct, fmtPrice(p), fmtUsd(pnl * (pct / 100))) : tr("TP musí být {0} aktuální cenou", long ? tr("nad") : tr("pod"))}
               onClick={run(() => setQuickTp(symbol, p, pct, position))}>
               {pct}%
             </button>
           ))}
         </div>}
-        {!more && !menu.entry && !menu.isTp && <div className={`cm-row cm-stop-row ${validSl ? '' : 'cm-row-off'}`} role="group" aria-label={`Stop loss na ${fmtPrice(p)}`}>
+        {!more && !menu.entry && !menu.isTp && <div className={`cm-row cm-stop-row ${validSl ? '' : 'cm-row-off'}`} role="group" aria-label={tr("Stop loss na {0}", fmtPrice(p))}>
           <span>Stop loss</span>
           {[25, 50, 75, 100].map((pct) => (
             <button type="button" key={pct} className="cm-pct"
               disabled={!canTrade || slBusy || !validSl}
-              aria-label={`Dát stop loss ${pct} % pozice na ${fmtPrice(p)}`}
-              title={validSl ? `SL ${pct} % pozice na ${fmtPrice(p)} · zbytek zůstane na ostatních SL` : `SL musí být ${long ? 'pod' : 'nad'} aktuální cenou`}
+              aria-label={tr("Dát stop loss {0} % pozice na {1}", pct, fmtPrice(p))}
+              title={validSl ? tr("SL {0} % pozice na {1} · zbytek zůstane na ostatních SL", pct, fmtPrice(p)) : tr("SL musí být {0} aktuální cenou", long ? tr("pod") : tr("nad"))}
               onClick={run(() => setQuickSl(symbol, p, pct, position))}>
               {pct}%
             </button>
@@ -389,54 +391,54 @@ export function ChartMenu({ seriesRef, boxRef, symbol, trade = true, onNewLevel,
         </div>}
         {!more && menu.entry && <button className="cm-item cm-protect" disabled={!canTrade || slBusy}
           onClick={run(() => boxRef.current?.dispatchEvent(new CustomEvent('chart:open-split-sl', { detail: { symbol } })))}>
-          <ShieldAlert size={14} /> Spravovat SL · krytí {coverage.hasFullSl ? 100 : Math.min(100, Math.floor(coverage.coveragePct))} %
+          <ShieldAlert size={14} /> {tr("Spravovat SL · krytí")} {coverage.hasFullSl ? 100 : Math.min(100, Math.floor(coverage.coveragePct))} %
         </button>}
         {more && <>
         <button className="cm-item cm-remainder" disabled={!canTrade || closing}
-          title="Ověřit virtuální pozici v této kartě. Zavřít jen stejnou nebo menší pozici se stejnou vstupní cenou a směrem."
+          title={tr("Zavřít jen stejnou nebo menší virtuální pozici se stejnou vstupní cenou a směrem.")}
           onClick={run(() => closePosition(symbol, 100, true, position))}>
-          Ověřit a zavřít zbytek · {orderType === 'Limit' ? `IOC ${String(slippage).replace('.', ',')} %` : 'trhem'}
+          {tr("Ověřit a zavřít zbytek ·")} {orderType === 'Limit' ? `IOC ${String(slippage).replace('.', decimalPoint)} %` : tr("trhem")}
         </button>
         <button className="cm-item" disabled={!canTrade || slBusy} onClick={run(() => boxRef.current?.dispatchEvent(new CustomEvent('chart:open-split-sl', { detail: { symbol } })))}>
           <ShieldAlert size={14} />
-          <span>{splits.length ? 'Upravit stop loss…' : 'Spravovat stop loss…'}</span>
-          <span className="cm-aside">{splits.length ? `${splits.length} části` : position.sl ? fmtPrice(position.sl) : 'není'}</span>
+          <span>{splits.length ? tr("Upravit stop loss…") : tr("Spravovat stop loss…")}</span>
+          <span className="cm-aside">{splits.length ? tr("{0} části", splits.length) : position.sl ? fmtPrice(position.sl) : tr("není")}</span>
         </button>
         {position.tp ? (
           <button className="cm-item" disabled={!canTrade} onClick={run(() => setTpSl(symbol, { tp: null }, { expectedSide: position.side, expectedPrice: position.tp }))}>
             <X size={14} />
-            <span>Zrušit take profit</span>
+            <span>{tr("Zrušit take profit")}</span>
             <span className="cm-aside">{fmtPrice(position.tp)}</span>
           </button>
         ) : null}
         {splitTps.map((o, i) => (
           <button key={o.orderId} className="cm-item cm-split-cancel" disabled={!canTrade || tpBusy} onClick={run(() => cancelSplitTp(symbol, o.orderId))}>
             <X size={14} />
-            <span>Zrušit TP {i + 1}</span>
+            <span>{tr("Zrušit TP")} {i + 1}</span>
             <span className="cm-aside">{fmtPrice(o.triggerPrice)} · {o.qtyStr}</span>
           </button>
         ))}
         {position.sl ? (
           <button className="cm-item" disabled={!canTrade} onClick={run(() => setTpSl(symbol, { sl: null }, { expectedSide: position.side, expectedPrice: position.sl }))}>
             <X size={14} />
-            <span>Zrušit stop loss</span>
+            <span>{tr("Zrušit stop loss")}</span>
             <span className="cm-aside">{fmtPrice(position.sl)}</span>
           </button>
         ) : null}
         {splits.map((o, i) => (
           <button key={o.orderId} className="cm-item cm-split-cancel" disabled={!canTrade || slBusy} onClick={run(() => cancelSplitSl(symbol, o.orderId))}>
             <X size={14} />
-            <span>Zrušit SL {i + 1}</span>
+            <span>{tr("Zrušit SL")} {i + 1}</span>
             <span className="cm-aside">{fmtPrice(o.triggerPrice)} · {o.qtyStr}</span>
           </button>
         ))}
         </>}
-        {!more && <div className="cm-row cm-close-row" role="group" aria-label={orderType === 'Limit' ? `Zavřít pozici limitem ${String(slippage).replace('.', ',')} %` : 'Zavřít pozici trhem'}>
-          <span>Zavřít teď<small>{orderType === 'Limit' ? `IOC ${String(slippage).replace('.', ',')} %` : 'market'}</small></span>
+        {!more && <div className="cm-row cm-close-row" role="group" aria-label={orderType === 'Limit' ? tr("Zavřít pozici limitem {0} %", String(slippage).replace('.', decimalPoint)) : tr("Zavřít pozici trhem")}>
+          <span>{tr("Zavřít teď")}<small>{orderType === 'Limit' ? `IOC ${String(slippage).replace('.', decimalPoint)} %` : 'market'}</small></span>
           {[25, 50, 75, 100].map((pct) => {
             let plan, error;
-            try { plan = closePlan(position, market, pct); } catch (e) { error = e.message; }
-            const detail = error || `Zavřít ${plan.qty} · zbude ${plan.remaining} ${baseOf(symbol)}`;
+            try { plan = closePlan(position, market, pct); } catch (e) { error = message(e.message); }
+            const detail = error || tr("Zavřít {0} · zbude {1} {2}", plan.qty, plan.remaining, baseOf(symbol));
             const title = error || fmtCloseAction(pct, orderType, slippage) + ' · ' + detail;
             return <button key={pct} className="cm-pct" disabled={!canTrade || closing || !!error}
               onMouseEnter={() => setPreview(detail)} onMouseLeave={() => setPreview('')}
@@ -463,21 +465,21 @@ export function ChartMenu({ seriesRef, boxRef, symbol, trade = true, onNewLevel,
       {(!managing || more) && <>
       <button className="cm-item alert" onClick={run(() => addAlert(symbol, p))}>
         <Bell size={14} />
-        <span>Alert na {fmtPrice(p)}</span>
-        <span className="cm-aside">{dist == null ? '' : dist > 0 ? '↑ nad' : '↓ pod'}</span>
+        <span>{tr("Alert na")} {fmtPrice(p)}</span>
+        <span className="cm-aside">{dist == null ? '' : dist > 0 ? tr("↑ nad") : tr("↓ pod")}</span>
       </button>
       <button className="cm-item" onClick={run(() => onNewLevel(p))}>
-        <Minus size={14} /> Vodorovná čára na {fmtPrice(p)}
+        <Minus size={14} /> {tr("Vodorovná čára na")} {fmtPrice(p)}
       </button>
       {onManageLevels && (
         <button className="cm-item" onClick={run(onManageLevels)}>
-          <SlidersHorizontal size={14} /> Spravovat čáry
+          <SlidersHorizontal size={14} /> {tr("Spravovat čáry")}
         </button>
       )}
       {alertCount > 0 && (
         <button className="cm-item" onClick={run(() => clearAlerts(symbol))}>
           <BellOff size={14} />
-          <span>Smazat alerty {baseOf(symbol)}</span>
+          <span>{tr("Smazat alerty")} {baseOf(symbol)}</span>
           <span className="cm-aside">{alertCount}</span>
         </button>
       )}

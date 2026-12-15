@@ -1,3 +1,4 @@
+import { tr, uiLocale } from './i18n.js';
 // Soft daily PnL / win-rate and losing-streak discipline guard.
 // Advisory only: never closes positions, cancels orders, or blocks manual closes.
 
@@ -93,9 +94,9 @@ export function evaluateDiscipline(
   const cooldownActive = cooldownRemainingSec > 0;
 
   const reasons = [];
-  if (givebackHit) reasons.push(`realizované PnL kleslo z dnešního maxima +${stats.peak.toLocaleString('cs-CZ')} o ${stats.giveback.toLocaleString('cs-CZ')} USD`);
-  if (dailyHit) reasons.push(`denní ztráta překročila limit −$${Math.round(limit)}`);
-  if (streakHit) reasons.push(`${stats.lossStreak} ztrátové obchody v řadě`);
+  if (givebackHit) reasons.push(tr("realizované PnL kleslo z dnešního maxima +{0} o {1} USD", stats.peak.toLocaleString(uiLocale), stats.giveback.toLocaleString(uiLocale)));
+  if (dailyHit) reasons.push(tr("denní ztráta překročila limit −${0}", Math.round(limit)));
+  if (streakHit) reasons.push(tr("{0} ztrátové obchody v řadě", stats.lossStreak));
 
   return {
     dailyHit,

@@ -1,3 +1,6 @@
+import { tr, onLanguage, uiLocale, decimalPoint } from '../i18n.js';
+import { useLanguage } from '../useLanguage.js';
+import { message } from '../translate-message.js';
 import React from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
 import { X } from 'lucide-react';
@@ -8,7 +11,8 @@ import { baseOf, fmtCloseAction, fmtPct, fmtPrice, fmtUsd } from '../format.js';
 import { PnlSummary } from './PnlDashboard.jsx';
 
 const tone = (v) => (v > 0 ? 'up' : v < 0 ? 'down' : '');
-const DATE_TIME = new Intl.DateTimeFormat('cs-CZ', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
+let DATE_TIME;
+onLanguage(() => { DATE_TIME = new Intl.DateTimeFormat(uiLocale, { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }); });
 const fmtDateTime = (ms) => (Number.isFinite(new Date(ms).getTime()) ? DATE_TIME.format(ms) : '–');
 
 function SymbolLink({ symbol }) {
@@ -33,23 +37,23 @@ function PositionsTab() {
   const slippage = useUi((s) => s.slippage);
   const positions = useData((s) => s.positions);
   const syncState = useData((s) => s.positionSync.state);
-  if (syncState !== 'ok') return <div className="empty" role="status">{syncState === 'error' ? 'Virtuální pozice nejsou dostupné.' : 'Načítám virtuální pozice…'}</div>;
-  if (!positions.length) return <Empty>Žádné otevřené pozice. Long nebo Short u zprávy nebo grafu ji otevře.</Empty>;
+  if (syncState !== 'ok') return <div className="empty" role="status">{syncState === 'error' ? tr("Virtuální pozice nejsou dostupné.") : tr("Načítám virtuální pozice…")}</div>;
+  if (!positions.length) return <Empty>{tr("Žádné otevřené pozice. Long nebo Short u zprávy nebo grafu ji otevře.")}</Empty>;
   return (
     <table className="table positions-table">
       <thead>
         <tr>
-          <th>Akcie</th>
-          <th>Směr</th>
-          <th className="num">Velikost</th>
-          <th className="num">Hodnota</th>
-          <th className="num">Vstup</th>
-          <th className="num">Cena</th>
-          <th className="num">Modelový limit</th>
+          <th>{tr("Akcie")}</th>
+          <th>{tr("Směr")}</th>
+          <th className="num">{tr("Velikost")}</th>
+          <th className="num">{tr("Hodnota")}</th>
+          <th className="num">{tr("Vstup")}</th>
+          <th className="num">{tr("Cena")}</th>
+          <th className="num">{tr("Modelový limit")}</th>
           <th className="num">PnL</th>
           <th className="num">ROE</th>
           <th className="num">TP / SL</th>
-          <th className="num">{orderType === 'Limit' ? `Zavřít · limit ${String(slippage).replace('.', ',')} %` : 'Zavřít · market'}</th>
+          <th className="num">{orderType === 'Limit' ? tr("Zavřít · limit {0} %", String(slippage).replace('.', decimalPoint)) : tr("Zavřít · market")}</th>
         </tr>
       </thead>
       <tbody>
@@ -62,6 +66,7 @@ function PositionsTab() {
 }
 
 const PositionRow = React.memo(function PositionRow({ p, orderType, slippage }) {
+  const language = useLanguage();
   const price = useData((s) => s.prices[p.symbol]?.[0]) ?? p.mark;
   const busy = useData(s => closeBusy(s, p.symbol));
   const market = useData(s => s.marketsBySymbol[p.symbol]);
@@ -69,9 +74,9 @@ const PositionRow = React.memo(function PositionRow({ p, orderType, slippage }) 
     try {
       const plan = closePlan(p, market, pct);
       const label = fmtCloseAction(pct, orderType, slippage);
-      return { pct, title: `${label} · ${plan.qty} ${baseOf(p.symbol)} · zbude ${plan.remaining}` };
-    } catch (e) { return { pct, title: e.message, invalid: true }; }
-  }), [p.sizeStr, p.symbol, market, orderType, slippage]);
+      return { pct, title: tr("{0} · {1} {2} · zbude {3}", label, plan.qty, baseOf(p.symbol), plan.remaining) };
+    } catch (e) { return { pct, title: message(e.message), invalid: true }; }
+  }), [p.sizeStr, p.symbol, market, orderType, slippage, language]);
   const dir = p.side === 'Buy' ? 1 : -1;
   const pnl = Number.isFinite(price) ? (price - p.entry) * p.size * dir : p.pnl;
   const margin = (p.entry * p.size) / (p.leverage || 1);
@@ -115,19 +120,19 @@ const PositionRow = React.memo(function PositionRow({ p, orderType, slippage }) 
 function OrdersTab() {
   const orders = useData((s) => s.orders);
   const pending = useData((s) => s.pending);
-  if (!orders.length) return <Empty>Žádné čekající příkazy.</Empty>;
+  if (!orders.length) return <Empty>{tr("Žádné čekající příkazy.")}</Empty>;
   return (
     <table className="table">
       <thead>
         <tr>
-          <th>Akcie</th>
-          <th>Směr</th>
-          <th>Typ</th>
-          <th className="num">Cena</th>
-          <th className="num">Spouštěcí</th>
-          <th className="num">Množství</th>
-          <th className="num">Vyplněno</th>
-          <th className="num">Vytvořeno</th>
+          <th>{tr("Akcie")}</th>
+          <th>{tr("Směr")}</th>
+          <th>{tr("Typ")}</th>
+          <th className="num">{tr("Cena")}</th>
+          <th className="num">{tr("Spouštěcí")}</th>
+          <th className="num">{tr("Množství")}</th>
+          <th className="num">{tr("Vyplněno")}</th>
+          <th className="num">{tr("Vytvořeno")}</th>
           <th />
         </tr>
       </thead>
@@ -144,14 +149,14 @@ function OrdersTab() {
                 {o.reduceOnly && <span className="tag">reduce</span>}
               </td>
               <td className="muted">{o.stopType || o.type}</td>
-              <td className="num">{o.price ? fmtPrice(o.price) : 'trh'}</td>
+              <td className="num">{o.price ? fmtPrice(o.price) : tr("trh")}</td>
               <td className="num">{o.triggerPrice ? fmtPrice(o.triggerPrice) : '–'}</td>
               <td className="num">{o.qty}</td>
               <td className="num muted">{o.filled}</td>
               <td className="num muted">{fmtDateTime(o.created)}</td>
               <td className="num">
-                <button className="ghost-button icon" disabled={busy} onClick={() => cancelOrder(o)} aria-label="Zrušit příkaz">
-                  <X size={14} /> {busy ? 'Ruším…' : 'Zrušit'}
+                <button className="ghost-button icon" disabled={busy} onClick={() => cancelOrder(o)} aria-label={tr("Zrušit příkaz")}>
+                  <X size={14} /> {busy ? tr("Ruším…") : tr("Zrušit")}
                 </button>
               </td>
             </tr>
@@ -164,18 +169,18 @@ function OrdersTab() {
 
 function HistoryTab() {
   const list = useData((s) => s.closedPnl);
-  if (!list.length) return <Empty>Za posledních 30 dní žádné uzavřené obchody.</Empty>;
+  if (!list.length) return <Empty>{tr("Za posledních 30 dní žádné uzavřené obchody.")}</Empty>;
   return (
     <table className="table">
       <thead>
         <tr>
-          <th>Uzavřeno</th>
-          <th>Akcie</th>
-          <th>Směr</th>
-          <th className="num">Množství</th>
-          <th className="num">Vstup</th>
-          <th className="num">Výstup</th>
-          <th className="num">Pohyb</th>
+          <th>{tr("Uzavřeno")}</th>
+          <th>{tr("Akcie")}</th>
+          <th>{tr("Směr")}</th>
+          <th className="num">{tr("Množství")}</th>
+          <th className="num">{tr("Vstup")}</th>
+          <th className="num">{tr("Výstup")}</th>
+          <th className="num">{tr("Pohyb")}</th>
           <th className="num">PnL</th>
         </tr>
       </thead>
@@ -209,15 +214,15 @@ function AlertsTab() {
   const list = useData((s) => s.alerts);
   return (
     <>
-    {!list.length ? <Empty>Žádné alerty. Klikni pravým tlačítkem do grafu → „Alert na …“.</Empty> :
+    {!list.length ? <Empty>{tr("Žádné alerty. Klikni pravým tlačítkem do grafu → „Alert na …“.")}</Empty> :
     <table className="table">
       <thead>
         <tr>
-          <th>Akcie</th>
-          <th>Podmínka</th>
-          <th className="num">Cena teď</th>
-          <th className="num">Vzdálenost</th>
-          <th>Vytvořen</th>
+          <th>{tr("Akcie")}</th>
+          <th>{tr("Podmínka")}</th>
+          <th className="num">{tr("Cena teď")}</th>
+          <th className="num">{tr("Vzdálenost")}</th>
+          <th>{tr("Vytvořen")}</th>
           <th />
         </tr>
       </thead>
@@ -230,6 +235,7 @@ function AlertsTab() {
 }
 
 const AlertRow = React.memo(function AlertRow({ a }) {
+  useLanguage();
   const now = useData((s) => s.prices[a.symbol]?.[0]);
   const dist = now ? ((a.price - now) / now) * 100 : null;
   return (
@@ -238,13 +244,13 @@ const AlertRow = React.memo(function AlertRow({ a }) {
         <SymbolLink symbol={a.symbol} />
       </td>
       <td className="mono">
-        {a.dir === 'up' ? '↑ nad' : '↓ pod'} {fmtPrice(a.price)}
+        {a.dir === 'up' ? tr("↑ nad") : tr("↓ pod")} {fmtPrice(a.price)}
       </td>
       <td className="num">{fmtPrice(now)}</td>
       <td className="num">{fmtPct(dist)}</td>
       <td className="mono muted">{fmtDateTime(a.createdAt)}</td>
       <td className="num">
-        <button className="icon-button small" onClick={() => removeAlert(a)} aria-label="Smazat alert" title="Smazat alert">
+        <button className="icon-button small" onClick={() => removeAlert(a)} aria-label={tr("Smazat alert")} title={tr("Smazat alert")}>
           <X size={14} />
         </button>
       </td>
@@ -262,7 +268,7 @@ function UnrealizedTotal({ positions }) {
   );
   return (
     <span className={`tabs-aside ${tone(totalPnl)}`}>
-      Nerealizováno <b>{fmtUsd(totalPnl)}</b>
+      {tr("Nerealizováno")} <b>{fmtUsd(totalPnl)}</b>
     </span>
   );
 }
@@ -279,27 +285,27 @@ export function AccountPanel() {
 
   return (
     <Tabs.Root className="panel account" value={tab} onValueChange={setTab}>
-      <Tabs.List className="tabs" aria-label="Účet">
+      <Tabs.List className="tabs" aria-label={tr("Účet")}>
         <Tabs.Trigger value="positions" className="tab">
-          Pozice <span className="count">{positionsVerified ? positions.length : '–'}</span>
+          {tr("Pozice")} <span className="count">{positionsVerified ? positions.length : '–'}</span>
         </Tabs.Trigger>
         <Tabs.Trigger value="orders" className="tab">
-          Čekající <span className="count">{orders}</span>
+          {tr("Čekající")} <span className="count">{orders}</span>
         </Tabs.Trigger>
         <Tabs.Trigger value="history" className="tab">
-          Historie <span className="count">{history}</span>
+          {tr("Historie")} <span className="count">{history}</span>
         </Tabs.Trigger>
         <Tabs.Trigger value="pnl" className="tab">
           PnL
         </Tabs.Trigger>
         <Tabs.Trigger value="alerts" className="tab">
-          Alerty <span className="count">{alertCount}</span>
+          {tr("Alerty")} <span className="count">{alertCount}</span>
         </Tabs.Trigger>
         {positions.length > 0 && <UnrealizedTotal positions={positions} />}
       </Tabs.List>
       <div className="account-scroll">
         {!ready ? (
-          <Empty>Připravuji virtuální účet…</Empty>
+          <Empty>{tr("Připravuji virtuální účet…")}</Empty>
         ) : (
           <>
             <Tabs.Content value="positions">

@@ -54,9 +54,13 @@
 }
 
 .topbar .segmented button { white-space: nowrap; }
+.today-wrap, .topbar-items > * { flex-shrink: 0; }
+.topbar-items > .topbar-spacer { flex-shrink: 1; }
 @media (max-width: 1680px) {
-  .topbar { gap: 9px; }
-  .topbar .field { gap: 5px; }
+  .topbar-items { gap: 8px; padding: 0 8px 0 12px; }
+  .topbar .field { gap: 4px; }
+  .brand { font-size: 14px; }
+  .brand .env.demo-badge { margin-inline-start: 7px; padding: 4px 7px; font-size: 13px; }
 }
 @media (max-width: 800px) {
   .pd-head .journal-note { display: none; }

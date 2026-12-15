@@ -1,9 +1,11 @@
+import { useChartTime } from '../useChartTime.js';
+import { tr, uiLocale } from '../i18n.js';
 import React, { createContext, useContext, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { createChart } from 'lightweight-charts';
 import { useData, useUi } from '../store.js';
 import { send, subscribe, loadHistory } from '../server.js';
-import { baseOf, fmtPct, fmtPrice, fmtTime } from '../format.js';
+import { baseOf, fmtPct, fmtPrice } from '../format.js';
 
 const PreviewContext = createContext(null);
 const cache = new Map();
@@ -29,6 +31,7 @@ export function useNewsPreviewTrigger(symbol, time, price) {
 }
 
 function MiniChart({ symbol, time, price }) {
+  const chartTime = useChartTime();
   const host = useRef(null);
   const [state, setState] = useState({ loading: true, error: false, last: null });
   const theme = useUi(s => s.theme);
@@ -44,8 +47,8 @@ function MiniChart({ symbol, time, price }) {
       grid: { vertLines: { visible: false }, horzLines: { visible: false } },
       rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.18, bottom: 0.12 } },
       timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false, rightOffset: 3,
-        tickMarkFormatter: stamp => new Date(stamp * 1000).toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' }) },
-      localization: { locale: 'cs-CZ', timeFormatter: stamp => fmtTime(stamp * 1000) }, handleScroll: false, handleScale: false,
+        tickMarkFormatter: chartTime.tick },
+      localization: { locale: uiLocale, timeFormatter: chartTime.crosshair }, handleScroll: false, handleScale: false,
     });
     const market = useData.getState().marketsBySymbol[symbol];
     const tick = Number(market?.tickSize) || 0.01;
@@ -76,7 +79,7 @@ function MiniChart({ symbol, time, price }) {
       frame = null;
       series.setData(bars);
       const inRange = markerTime >= bars[0]?.time && markerTime <= bars.at(-1)?.time;
-      series.setMarkers(inRange ? [{ time: markerTime, position: 'aboveBar', color: color('--accent'), shape: 'arrowDown', text: 'Zpráva', size: 0.7 }] : []);
+      series.setMarkers(inRange ? [{ time: markerTime, position: 'aboveBar', color: color('--accent'), shape: 'arrowDown', text: tr("Zpráva"), size: 0.7 }] : []);
       setState(s => ({ ...s, last: bars.at(-1)?.close ?? null, inRange }));
     };
     const flush = () => {
@@ -125,19 +128,19 @@ function MiniChart({ symbol, time, price }) {
       send({ t: 'preview', symbol: null });
       chart.remove();
     };
-  }, [symbol, time, price, theme, connected, retry]);
+  }, [symbol, time, price, theme, connected, retry, uiLocale, chartTime]);
   const move = price > 0 && state.last > 0 ? (state.last / price - 1) * 100 : null;
   return <>
     <div className="news-preview-quote">
       <strong>{fmtPrice(state.last)}</strong>
-      <span className={move > 0 ? 'up' : move < 0 ? 'down' : ''}>{move == null ? 'Od zprávy: –' : `Od zprávy ${fmtPct(move)}`}</span>
+      <span className={move > 0 ? 'up' : move < 0 ? 'down' : ''}>{move == null ? tr("Od zprávy: –") : tr("Od zprávy {0}", fmtPct(move))}</span>
     </div>
-    <div className="news-preview-chart" ref={host} aria-label={`Minutový graf ${baseOf(symbol)}`} />
-    {state.loading && <div className="news-preview-message">Načítám minutový graf…</div>}
-    {state.error && <div className="news-preview-message">Graf se nepodařilo načíst. <button onClick={() => setRetry(n => n+1)}>Zkusit znovu</button></div>}
+    <div className="news-preview-chart" ref={host} aria-label={tr("Minutový graf {0}", baseOf(symbol))} />
+    {state.loading && <div className="news-preview-message">{tr("Načítám minutový graf…")}</div>}
+    {state.error && <div className="news-preview-message">{tr("Graf se nepodařilo načíst.")} <button onClick={() => setRetry(n => n + 1)}>{tr("Zkusit znovu")}</button></div>}
     <div className="news-preview-footer">
-      <span>{state.inRange === false && !state.loading ? 'Zpráva mimo historii' : `Zpráva ${fmtTime(time)}`}</span>
-      <span>{!connected || dataStatus !== 'live' ? 'Čekám na živé ceny' : state.error ? 'Historie nedostupná' : 'Hyperliquid · 1 min'}</span>
+      <span>{state.inRange === false && !state.loading ? tr("Zpráva mimo historii") : tr("Zpráva {0}", chartTime.clock(time))}</span>
+      <span>{!connected || dataStatus !== 'live' ? tr("Čekám na živé ceny") : state.error ? tr("Historie nedostupná") : 'Hyperliquid · 1 min'}</span>
     </div>
   </>;
 }
@@ -191,7 +194,7 @@ export function NewsPreviewProvider({ children }) {
   return <PreviewContext.Provider value={{ id, ready, close }}>
     {children}
     {createPortal(<div id={id} ref={panel} popover="hint" role="tooltip" className="news-chart-preview">
-      <div className="news-preview-head"><strong>{preview ? `${baseOf(preview.symbol)} / USD` : 'Náhled grafu'}</strong><span>1 min</span></div>
+      <div className="news-preview-head"><strong>{preview ? `${baseOf(preview.symbol)} / USD` : tr("Náhled grafu")}</strong><span>1 min</span></div>
       {preview && <MiniChart key={`${preview.symbol}:${preview.time}`} {...preview} />}
     </div>, document.body)}
   </PreviewContext.Provider>;

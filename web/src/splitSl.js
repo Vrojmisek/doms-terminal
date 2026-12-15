@@ -1,3 +1,4 @@
+import { tr } from './i18n.js';
 export const MAX_SPLIT_SL_LEVELS = 5;
 const ACTIVE_STATUSES = new Set(['Untriggered', 'New', 'PartiallyFilled']);
 
@@ -140,10 +141,10 @@ export function buildDialogLevels(position, splitSls, market) {
 
 /** Client-side pre-validation before sending `splitSl` over WebSocket (server validates authoritatively too). */
 export function validateSplitSlDraft({ rows, position, market, refPrice }) {
-  if (!position || !(position.size > 0)) return { ok: false, msg: 'Pro tento symbol není otevřená pozice.' };
-  if (!Array.isArray(rows) || rows.length < 1) return { ok: false, msg: 'Zadej alespoň jednu úroveň stop lossu.' };
+  if (!position || !(position.size > 0)) return { ok: false, msg: tr("Pro tento symbol není otevřená pozice.") };
+  if (!Array.isArray(rows) || rows.length < 1) return { ok: false, msg: tr("Zadej alespoň jednu úroveň stop lossu.") };
   if (rows.length > MAX_SPLIT_SL_LEVELS) {
-    return { ok: false, msg: `Maximální počet úrovní stop lossu je ${MAX_SPLIT_SL_LEVELS}.` };
+    return { ok: false, msg: tr("Maximální počet úrovní stop lossu je {0}.", MAX_SPLIT_SL_LEVELS) };
   }
 
   const isLong = position.side === 'Buy';
@@ -158,23 +159,23 @@ export function validateSplitSlDraft({ rows, position, market, refPrice }) {
     const p = Number(rawPrice);
     const pct = Number(rawPct);
     if (!Number.isFinite(p) || !(p > 0)) {
-      return { ok: false, msg: `Úroveň ${i + 1}: zadej platnou spouštěcí cenu větší než 0.` };
+      return { ok: false, msg: tr("Úroveň {0}: zadej platnou spouštěcí cenu větší než 0.", i + 1) };
     }
     if (!Number.isFinite(pct) || !(pct > 0) || pct > 100) {
-      return { ok: false, msg: `Úroveň ${i + 1}: zadej platný podíl mezi 0 a 100 %.` };
+      return { ok: false, msg: tr("Úroveň {0}: zadej platný podíl mezi 0 a 100 %.", i + 1) };
     }
     const rounded = roundToTick(p, tickSize);
     const priceStr = fmtTickPrice(rounded, tickSize);
     if (Number.isFinite(refPrice) && refPrice > 0) {
       if (isLong && !(rounded < refPrice)) {
-        return { ok: false, msg: `Stop loss u Long pozice musí být pod aktuální cenou (${refPrice}).` };
+        return { ok: false, msg: tr("Stop loss u Long pozice musí být pod aktuální cenou ({0}).", refPrice) };
       }
       if (!isLong && !(rounded > refPrice)) {
-        return { ok: false, msg: `Stop loss u Short pozice musí být nad aktuální cenou (${refPrice}).` };
+        return { ok: false, msg: tr("Stop loss u Short pozice musí být nad aktuální cenou ({0}).", refPrice) };
       }
     }
     if (seen.has(priceStr)) {
-      return { ok: false, msg: `Duplicitní spouštěcí cena (${priceStr}) po zaokrouhlení na tick. Zadej různé ceny.` };
+      return { ok: false, msg: tr("Duplicitní spouštěcí cena ({0}) po zaokrouhlení na tick. Zadej různé ceny.", priceStr) };
     }
     seen.add(priceStr);
     pctSum += pct;
@@ -182,7 +183,7 @@ export function validateSplitSlDraft({ rows, position, market, refPrice }) {
   }
 
   if (Math.abs(pctSum - 100) > 0.01) {
-    return { ok: false, msg: 'Rozděl celých 100 % pozice.' };
+    return { ok: false, msg: tr("Rozděl celých 100 % pozice.") };
   }
 
   // Min qty feasibility preview when market metadata is available
@@ -195,7 +196,7 @@ export function validateSplitSlDraft({ rows, position, market, refPrice }) {
       if (totalSteps < rows.length * minSteps) {
         return {
           ok: false,
-          msg: `Pozice (${position.sizeStr}) je pro ${rows.length} částí příliš malá – minimum na část je ${market.minQty}${market.base ? ` ${market.base}` : ''}.`,
+          msg: tr("Pozice ({0}) je pro {1} částí příliš malá – minimum na část je {2}{3}.", position.sizeStr, rows.length, market.minQty, market.base ? ` ${market.base}` : ''),
         };
       }
     }

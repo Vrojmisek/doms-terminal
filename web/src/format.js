@@ -1,3 +1,4 @@
+import { tr, onLanguage, uiLocale, decimalPoint } from './i18n.js';
 import { DEFAULT_WATCH_SOUND, WATCH_SOUNDS } from './demo/watch-sounds.mjs';
 
 // Number#toLocaleString(locale, options) builds a new Intl formatter on every call, which made
@@ -11,7 +12,8 @@ const usdFormat = (digits) => {
   if (!f) USD.set(digits, (f = new Intl.NumberFormat('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })));
   return f;
 };
-const TIME = new Intl.DateTimeFormat('cs-CZ', { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: false });
+let TIME;
+onLanguage(() => { TIME = new Intl.DateTimeFormat(uiLocale, { hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: false }); });
 
 export function fmtPrice(p) {
   if (p == null || !Number.isFinite(p)) return '–';
@@ -74,7 +76,7 @@ export function beep(freq = 880, ms = 90) {
 }
 /** Close controls describe the actual top-bar mode, including keyboard/AT labels. */
 export function fmtCloseAction(pct, orderType, slippage) {
-  return `Zavřít ${pct} % ${orderType === 'Limit' ? `limitem IOC (odchylka ${String(slippage).replace('.', ',')} %)` : 'trhem'}`;
+  return tr("Zavřít {0} % {1}", pct, orderType === 'Limit' ? tr("limitem IOC (odchylka {0} %)", String(slippage).replace('.', decimalPoint)) : tr("trhem"));
 }
 
 

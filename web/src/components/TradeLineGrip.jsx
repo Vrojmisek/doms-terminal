@@ -1,8 +1,8 @@
+import { tr } from '../i18n.js';
 import React, { useEffect, useRef } from 'react';
 import { GripHorizontal } from 'lucide-react';
 import { roundToTick } from '../splitSl.js';
 
-const HINT = 'Přetáhni pro posun · dvojklik nebo Delete pro zrušení';
 const plain = (event) => !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey;
 
 /** Shares one gesture between a price label and the thin hit area at the same price. */
@@ -80,11 +80,12 @@ export function TradeLineGrip({
   };
   const bindings = { onPointerDown: begin, onDoubleClick: (event) => { if (event.button === 0) cancel(event); } };
 
+  const hint = tr("Přetáhni pro posun · dvojklik nebo Delete pro zrušení");
   return <>
-    <span className="trade-line-hit" aria-hidden="true" title={HINT} {...bindings} />
+    <span className="trade-line-hit" aria-hidden="true" title={hint} {...bindings} />
     <button
       type="button" ref={button} className={`pos-grip trade-line-grip ${className}`}
-      aria-label={label} aria-keyshortcuts="Delete" aria-disabled={disabled || undefined} title={HINT}
+      aria-label={label} aria-keyshortcuts="Delete" aria-disabled={disabled || undefined} title={hint}
       {...bindings} onKeyDown={(event) => { if (event.key === 'Delete' && !event.repeat) cancel(event); }}
     >
       <GripHorizontal size={13} aria-hidden="true" />

@@ -1,9 +1,11 @@
+import { tr } from '../i18n.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { useUi } from '../store.js';
-import { fmtTime } from '../format.js';
+import { useChartTime } from '../useChartTime.js';
 import { groupHeadlines } from '../news-markers.js';
 
 export function ChartNews({ chartRef, seriesRef, boxRef, symbol, seconds, news, theme }) {
+  const chartTime = useChartTime();
   const clearedAt = useUi(s => s.clearedAt);
   const popover = useRef(null);
   const [hover, setHover] = useState(null);
@@ -68,11 +70,11 @@ export function ChartNews({ chartRef, seriesRef, boxRef, symbol, seconds, news, 
     };
   },[chartRef,seriesRef,boxRef,news,symbol,seconds,theme,clearedAt]);
   if (!hover) return null;
-  return <div ref={popover} className="headline-list" style={hover.style} aria-label="Zprávy u svíčky"
+  return <div ref={popover} className="headline-list" style={hover.style} aria-label={tr("Zprávy u svíčky")}
     onPointerEnter={()=>clearTimeout(timer.current)} onPointerLeave={leave} onBlur={leave}
     onWheel={e=>e.stopPropagation()} onPointerDown={e=>e.stopPropagation()}>
     {hover.group.items.map(item => <button key={item.id} type="button" onClick={()=>reveal(item)}>
-      <time>{fmtTime(item.time)}</time><span>{item.title || item.body || item.source}</span>
+      <time>{chartTime.clock(item.time)}</time><span>{item.title || item.body || item.source}</span>
     </button>)}
   </div>;
 }

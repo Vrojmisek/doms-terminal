@@ -1,3 +1,5 @@
+import { useLanguage } from '../useLanguage.js';
+import { tr } from '../i18n.js';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Ruler, X } from 'lucide-react';
 import {
@@ -33,6 +35,7 @@ const projectionSignature = (proj) => {
 };
 
 export const ChartRuler = React.memo(function ChartRuler({ chartRef, seriesRef, boxRef, symbol, interval }) {
+  useLanguage();
   const [active, setActive] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [measurement, setMeasurement] = useState(null);
@@ -252,7 +255,7 @@ export const ChartRuler = React.memo(function ChartRuler({ chartRef, seriesRef, 
       if (event.key !== 'Escape') return;
       event.preventDefault();
       deactivateRuler({ restoreFocus: true });
-      announce('Měření zrušeno');
+      announce(tr("Měření zrušeno"));
     };
     const onBlur = () => {
       const drag = dragRef.current;
@@ -331,7 +334,7 @@ export const ChartRuler = React.memo(function ChartRuler({ chartRef, seriesRef, 
     (event) => {
       if (active) {
         deactivateRuler();
-        announce('Pravítko vypnuto');
+        announce(tr("Pravítko vypnuto"));
         return;
       }
       syncPlot();
@@ -341,14 +344,14 @@ export const ChartRuler = React.memo(function ChartRuler({ chartRef, seriesRef, 
       if (event?.detail === 0) {
         requestAnimationFrame(() => surfaceRef.current?.focus());
       }
-      announce('Pravítko zapnuto. Táhni mezi dvěma cenami nebo použij šipky a Enter.');
+      announce(tr("Pravítko zapnuto. Táhni mezi dvěma cenami nebo použij šipky a Enter."));
     },
     [active, deactivateRuler, syncPlot, cancelGesture, boxRef, announce],
   );
 
   const handleClear = useCallback(() => {
     deactivateRuler({ restoreFocus: true });
-    announce('Měření vymazáno');
+    announce(tr("Měření vymazáno"));
   }, [deactivateRuler, announce]);
 
   const handlePointerDown = useCallback(
@@ -430,7 +433,7 @@ export const ChartRuler = React.memo(function ChartRuler({ chartRef, seriesRef, 
           : measurementRef.current;
         if (finalMeasurement) {
           const proj = applyMeasurement(finalMeasurement);
-          if (proj) announce(`Změřeno ${formatRulerPercent(proj.move.pct)}`);
+          if (proj) announce(tr("Změřeno {0}", formatRulerPercent(proj.move.pct)));
         }
         return;
       }
@@ -440,12 +443,12 @@ export const ChartRuler = React.memo(function ChartRuler({ chartRef, seriesRef, 
       if (!pendingStartRef.current) {
         pendingStartRef.current = clickAnchor;
         applyMeasurement({ start: clickAnchor, end: clickAnchor });
-        announce('Počáteční bod nastaven. Klikni na koncový bod nebo táhni.');
+        announce(tr("Počáteční bod nastaven. Klikni na koncový bod nebo táhni."));
       } else {
         const next = { start: pendingStartRef.current, end: clickAnchor };
         pendingStartRef.current = null;
         const proj = applyMeasurement(next);
-        if (proj) announce(`Změřeno ${formatRulerPercent(proj.move.pct)}`);
+        if (proj) announce(tr("Změřeno {0}", formatRulerPercent(proj.move.pct)));
       }
     },
     [releaseCaptureById, localPointFromEvent, chartRef, seriesRef, applyMeasurement, announce],
@@ -471,7 +474,7 @@ export const ChartRuler = React.memo(function ChartRuler({ chartRef, seriesRef, 
         event.preventDefault();
         event.stopPropagation();
         deactivateRuler({ restoreFocus: true });
-        announce('Měření zrušeno');
+        announce(tr("Měření zrušeno"));
         return;
       }
 
@@ -479,7 +482,7 @@ export const ChartRuler = React.memo(function ChartRuler({ chartRef, seriesRef, 
         event.preventDefault();
         event.stopPropagation();
         deactivateRuler({ restoreFocus: true });
-        announce('Měření vymazáno');
+        announce(tr("Měření vymazáno"));
         return;
       }
 
@@ -513,7 +516,7 @@ export const ChartRuler = React.memo(function ChartRuler({ chartRef, seriesRef, 
           pendingStartRef.current = anchor;
         }
         const proj = applyMeasurement({ start: startAnchor, end: anchor });
-        if (proj) announce(`Změna ${formatRulerPercent(proj.move.pct)}`);
+        if (proj) announce(tr("Změna {0}", formatRulerPercent(proj.move.pct)));
         return;
       }
 
@@ -532,12 +535,12 @@ export const ChartRuler = React.memo(function ChartRuler({ chartRef, seriesRef, 
         if (!pendingStartRef.current) {
           pendingStartRef.current = anchor;
           applyMeasurement({ start: anchor, end: anchor });
-          announce('Počáteční bod nastaven. Šipkami vyber koncovou cenu a potvrď Enter.');
+          announce(tr("Počáteční bod nastaven. Šipkami vyber koncovou cenu a potvrď Enter."));
         } else {
           const next = { start: pendingStartRef.current, end: anchor };
           pendingStartRef.current = null;
           const proj = applyMeasurement(next);
-          if (proj) announce(`Změřeno ${formatRulerPercent(proj.move.pct)}`);
+          if (proj) announce(tr("Změřeno {0}", formatRulerPercent(proj.move.pct)));
         }
       }
     },
@@ -584,7 +587,7 @@ export const ChartRuler = React.memo(function ChartRuler({ chartRef, seriesRef, 
           className={`ruler-surface${dragging ? ' dragging' : ''}`}
           role="application"
           tabIndex={0}
-          aria-label="Plocha měření pohybu ceny. Táhni mezi dvěma cenami nebo použij šipky a Enter, Esc zruší."
+          aria-label={tr("Plocha měření pohybu ceny. Táhni mezi dvěma cenami nebo použij šipky a Enter, Esc zruší.")}
           style={{
             left: 0,
             top: 0,
@@ -621,7 +624,7 @@ export const ChartRuler = React.memo(function ChartRuler({ chartRef, seriesRef, 
         </div>
       )}
 
-      {active && !measurement && <div className="ruler-hint">Táhni mezi dvěma cenami · Esc zruší</div>}
+      {active && !measurement && <div className="ruler-hint">{tr("Táhni mezi dvěma cenami · Esc zruší")}</div>}
 
       <div
         className="ruler-tools"
@@ -634,8 +637,8 @@ export const ChartRuler = React.memo(function ChartRuler({ chartRef, seriesRef, 
           <button
             type="button"
             className="ruler-clear"
-            aria-label="Vymazat měření"
-            title="Vymazat měření"
+            aria-label={tr("Vymazat měření")}
+            title={tr("Vymazat měření")}
             onClick={handleClear}
           >
             <X size={13} aria-hidden="true" />
@@ -645,8 +648,8 @@ export const ChartRuler = React.memo(function ChartRuler({ chartRef, seriesRef, 
           ref={toggleBtnRef}
           type="button"
           className={`ruler-tool${active ? ' active' : ''}`}
-          aria-label="Změřit pohyb ceny"
-          title="Změřit pohyb ceny"
+          aria-label={tr("Změřit pohyb ceny")}
+          title={tr("Změřit pohyb ceny")}
           aria-pressed={active}
           onClick={handleToggle}
         >

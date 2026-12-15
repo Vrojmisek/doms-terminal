@@ -1,3 +1,6 @@
+import { useChartTime } from '../useChartTime.js';
+import { useLanguage } from '../useLanguage.js';
+import { tr, onLanguage, uiLocale } from '../i18n.js';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createChart, CrosshairMode, LineStyle } from 'lightweight-charts';
 import { Bell, Eye, Plus, X } from 'lucide-react';
@@ -16,12 +19,16 @@ import { ChartLevels } from './ChartLevels.jsx';
 export const WATCH_COLUMNS = { 1: 1, 2: 2, 3: 3, 4: 2, 5: 3, 6: 3, 7: 4, 8: 4, 9: 3, 10: 5 };
 const HOT_MS = 15 * 60_000;
 const INTERVALS = [['1', '1m'], ['5', '5m'], ['15', '15m'], ['60', '1h'], ['240', '4h'], ['D', '1D']];
-const SENSITIVITY = [['sensitive', 'Citlivé'], ['normal', 'Normální'], ['big', 'Jen velké pohyby']];
-const SENSITIVITY_HELP = {
-  sensitive: 'Upozorní od 1,5 % za 5 min při 2× objemu a 2,5× obvyklém pohybu akcie',
-  normal: 'Upozorní od 2,5 % za 5 min při 3× objemu a 3× obvyklém pohybu akcie',
-  big: 'Upozorní od 5 % za 5 min při 4× objemu a 4× obvyklém pohybu akcie',
-};
+let SENSITIVITY;
+let SENSITIVITY_HELP;
+onLanguage(() => {
+  SENSITIVITY = [['sensitive', tr("Citlivé")], ['normal', tr("Normální")], ['big', tr("Jen velké pohyby")]];
+  SENSITIVITY_HELP = {
+    sensitive: tr("Upozorní od 1,5 % za 5 min při 2× objemu a 2,5× obvyklém pohybu akcie"),
+    normal: tr("Upozorní od 2,5 % za 5 min při 3× objemu a 3× obvyklém pohybu akcie"),
+    big: tr("Upozorní od 5 % za 5 min při 4× objemu a 4× obvyklém pohybu akcie"),
+  };
+});
 
 /** Hot coins (pump/dump in the last 15 min); re-checks every 30 s while any are hot. */
 export function useWatchHot() {
@@ -41,6 +48,7 @@ const VISIBLE_BARS = 120;
 const EDGE_PX = 28; // right-edge strip that reveals the price axis
 
 const MiniChart = React.memo(function MiniChart({ symbol, interval, theme }) {
+  const chartTime = useChartTime();
   const boxRef = useRef(null);
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -61,7 +69,7 @@ const MiniChart = React.memo(function MiniChart({ symbol, interval, theme }) {
       // Hidden by default so narrow cells keep their width; the right edge reveals it on hover.
       rightPriceScale: { visible: false, borderVisible: false, scaleMargins: { top: 0.1, bottom: 0.06 } },
       timeScale: { borderVisible: false, timeVisible: true, secondsVisible: false, rightOffset: 3 },
-      localization: { locale: 'cs-CZ' },
+      localization: { locale: uiLocale },
       // Same gestures as the main charts: drag to move, wheel to zoom, drag an axis to stretch it.
       handleScale: { axisPressedMouseMove: true },
     });
@@ -83,6 +91,8 @@ const MiniChart = React.memo(function MiniChart({ symbol, interval, theme }) {
   useEffect(() => {
     const t = themeColors();
     chartRef.current?.applyOptions({
+      timeScale: { tickMarkFormatter: chartTime.tick },
+      localization: { locale: uiLocale, timeFormatter: chartTime.crosshair },
       layout: { textColor: t.faint },
       crosshair: {
         vertLine: { color: t.faint, labelBackgroundColor: t.line, style: LineStyle.Dotted },
@@ -90,7 +100,7 @@ const MiniChart = React.memo(function MiniChart({ symbol, interval, theme }) {
       },
     });
     seriesRef.current?.applyOptions({ upColor: t.long, downColor: t.short, wickUpColor: t.long, wickDownColor: t.short });
-  }, [theme]);
+  }, [theme, uiLocale, chartTime]);
 
   useEffect(() => {
     if (!market?.tickSize) return;
@@ -233,10 +243,10 @@ const MiniChart = React.memo(function MiniChart({ symbol, interval, theme }) {
     onPointerEnter={onEdgeEnter} onPointerMove={onEdge}
     onPointerDownCapture={startAxisDrag}
     onPointerLeave={() => { wrapRectRef.current = null; if (!axisDrag.current) showAxis(false); }}>
-    {failed && <button className="chart-retry" onClick={() => setRetry(n => n + 1)}>Načíst historii znovu</button>}
+    {failed && <button className="chart-retry" onClick={() => setRetry(n => n + 1)}>{tr("Načíst historii znovu")}</button>}
     <div className="wl-edge" aria-hidden="true" />
-    <div className="chart-canvas wl-chart" ref={boxRef} tabIndex={0} role="region" aria-label={`Watchlist graf ${symbol}`}
-      aria-description="Psaním vyhledáš akcii, která tuhle nahradí."
+    <div className="chart-canvas wl-chart" ref={boxRef} tabIndex={0} role="region" aria-label={tr("Watchlist graf {0}", symbol)}
+      aria-description={tr("Psaním vyhledáš akcii, která tuhle nahradí.")}
       onPointerDownCapture={(e) => { if (e.button === 0) e.currentTarget.focus({ preventScroll: true }); }}
       onKeyDown={(e) => {
         // Same as the main charts: type a stock over the chart to put it in this slot.
@@ -251,13 +261,14 @@ const MiniChart = React.memo(function MiniChart({ symbol, interval, theme }) {
 });
 
 const WatchCell = React.memo(function WatchCell({ symbol, theme, hot, onOpen, onRemove }) {
+  useLanguage();
   const price = useData((s) => s.prices[symbol]?.[0]);
   const change = useData((s) => s.prices[symbol]?.[1]);
   const interval = useUi((s) => s.watchIntervals?.[symbol] || s.watchInterval || '5');
   const chooseInterval = useUi((s) => s.setWatchInterval);
   return <div className={`wl-cell ${hot ? `hot ${hot.dir}` : ''}`} data-symbol={symbol}>
     <div className="wl-cell-head">
-      <button type="button" className="wl-open" onClick={() => onOpen(symbol)} title="Otevřít v aktivním grafu">
+      <button type="button" className="wl-open" onClick={() => onOpen(symbol)} title={tr("Otevřít v aktivním grafu")}>
         <span className="wl-sym">{baseOf(symbol)}</span>
         <span className="wl-price">{fmtPrice(price)}</span>
         <span className={`wl-change ${change > 0 ? 'up' : change < 0 ? 'down' : ''}`}>{fmtPct(change)}</span>
@@ -267,7 +278,7 @@ const WatchCell = React.memo(function WatchCell({ symbol, theme, hot, onOpen, on
         {INTERVALS.map(([v, label]) => <button key={v} type="button" role="radio" aria-checked={interval === v}
           className={interval === v ? 'on' : ''} onClick={() => chooseInterval(symbol, v)}>{label}</button>)}
       </div>
-      <button type="button" className="wl-remove" onClick={() => onRemove(symbol)} aria-label={`Odebrat ${baseOf(symbol)} z watchlistu`} title="Odebrat z watchlistu"><X size={13} /></button>
+      <button type="button" className="wl-remove" onClick={() => onRemove(symbol)} aria-label={tr("Odebrat {0} z watchlistu", baseOf(symbol))} title={tr("Odebrat z watchlistu")}><X size={13} /></button>
     </div>
     <MiniChart symbol={symbol} interval={interval} theme={theme} />
   </div>;
@@ -276,11 +287,11 @@ const WatchCell = React.memo(function WatchCell({ symbol, theme, hot, onOpen, on
 /** Chime of watchlist alerts; choosing one plays it. Used in the window and in Settings. */
 export function WatchSoundSelect({ className = 'wl-sound' }) {
   const value = useUi((s) => s.watchSound) || DEFAULT_WATCH_SOUND;
-  return <label className={className} title="Zvuk upozornění z watchlistu (vybráním si ho přehraješ)">
+  return <label className={className} title={tr("Zvuk upozornění z watchlistu (vybráním si ho přehraješ)")}>
     <Bell size={13} aria-hidden="true" />
-    <select aria-label="Zvuk upozornění z watchlistu" value={value}
+    <select aria-label={tr("Zvuk upozornění z watchlistu")} value={value}
       onChange={(e) => { setWatchSound(e.target.value); chime(e.target.value, 'up'); }}>
-      {WATCH_SOUNDS.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+      {WATCH_SOUNDS.map((s) => <option key={s.id} value={s.id}>{tr(s.name)}</option>)}
     </select>
   </label>;
 }
@@ -294,7 +305,7 @@ export function WatchButton() {
   return (
     <button type="button" className={`watch-button ${open ? 'on' : ''}`} aria-label="Watchlist" aria-expanded={open} aria-controls={open ? 'watchlist' : undefined} onClick={() => setOpen(!open)}>
       <Eye size={15} /><span className="watch-label">Watchlist</span>{count > 0 && <span className="watch-count">{count}</span>}
-      {hot && <span className={`watch-dot ${hot.dir}`} aria-label="Neobvyklý pohyb" />}
+      {hot && <span className={`watch-dot ${hot.dir}`} aria-label={tr("Neobvyklý pohyb")} />}
     </button>
   );
 }
@@ -333,20 +344,20 @@ export function WatchlistOverlay({ onSelect }) {
       <Eye size={15} className="wl-icon" />
       <span className="wl-title">Watchlist</span>
       <span className="wl-count">{symbols.length}/{WATCH_LIMIT}</span>
-      {symbols.length < WATCH_LIMIT && <button type="button" className="wl-add" onClick={() => openWatchPicker()}><Plus size={13} /> Přidat akcii</button>}
+      {symbols.length < WATCH_LIMIT && <button type="button" className="wl-add" onClick={() => openWatchPicker()}><Plus size={13} /> {tr("Přidat akcii")}</button>}
       <div className="wl-spacer" />
       <WatchSoundSelect />
-      <div className="wl-seg" role="radiogroup" aria-label="Citlivost upozornění">
+      <div className="wl-seg" role="radiogroup" aria-label={tr("Citlivost upozornění")}>
         {SENSITIVITY.map(([v, label]) => <button key={v} type="button" role="radio" aria-checked={sensitivity === v}
           className={sensitivity === v ? 'on' : ''} title={SENSITIVITY_HELP[v]} onClick={() => setWatchSensitivity(v)}>{label}</button>)}
       </div>
-      <button type="button" className="wl-close" onClick={() => setOpen(false)} aria-label="Zavřít watchlist" title="Zavřít (Esc)"><X size={15} /></button>
+      <button type="button" className="wl-close" onClick={() => setOpen(false)} aria-label={tr("Zavřít watchlist")} title={tr("Zavřít (Esc)")}><X size={15} /></button>
     </header>
     {symbols.length === 0
       ? <div className="wl-empty">
-          <p>Watchlist je zatím prázdný.</p>
-          <p>Přidej až {WATCH_LIMIT} trhů tlačítkem <b>Přidat akcii</b> nebo hvězdičkou vedle názvu akcie v grafu. Terminál je pak hlídá v otevřené kartě i se zavřeným oknem a při neobvyklém růstu nebo pádu napíše do zpráv.</p>
-          <button type="button" className="wl-add big" onClick={() => openWatchPicker()}><Plus size={14} /> Přidat akcii</button>
+          <p>{tr("Watchlist je zatím prázdný.")}</p>
+          <p>{tr("Přidej až {0} akcií tlačítkem", WATCH_LIMIT)} <b>{tr("Přidat akcii")}</b> {tr("nebo hvězdičkou vedle názvu akcie v grafu. Demo je pak hlídá i se zavřeným oknem a při neobvyklém růstu nebo pádu napíše do zpráv.")}</p>
+          <button type="button" className="wl-add big" onClick={() => openWatchPicker()}><Plus size={14} /> {tr("Přidat akcii")}</button>
         </div>
       : <div className="wl-grid" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, '--watch-columns': cols }}>
           {symbols.map((s) => <WatchCell key={s} symbol={s} theme={theme} hot={hot[s]} onOpen={openOnChart} onRemove={remove} />)}

@@ -1,5 +1,6 @@
 import { toast } from 'sonner';
 import { useData, useUi } from './store.js';
+import { message as translateMessage } from './translate-message.js';
 import { PaperAccount, MAX_ORDER_USD } from './demo/paper.mjs';
 import { MARKETS, INTERVAL_SECONDS, SCENARIOS, scenario, parseNews } from './demo/market.mjs';
 import { WATCH_PRESETS, watchMove } from './demo/watchlist.mjs';
@@ -41,7 +42,7 @@ function setPrices(prices) {
   for (const limit of pending) {
     if (!account.limits.includes(limit)) recordOrder({ ...limit, kind: 'open', limitPrice: limit.price }, { ok: true });
   }
-  for (const a of hits) toast.info(`Virtuální alert: ${a.symbol} na ${a.price}`);
+  for (const a of hits) toast.info(translateMessage(`Virtuální alert: ${a.symbol} na ${a.price}`));
   sync();
   useData.setState(s=>({news:s.news.map(n=>(n.symbols||[]).some(symbol=>n.prices?.[symbol]==null && prices[symbol])?{...n,prices:Object.fromEntries((n.symbols||[]).map(symbol=>[symbol,n.prices?.[symbol]??prices[symbol]?.[0]]))}:n)}));
   sampleMood(prices);
@@ -171,9 +172,9 @@ function mutate(action, message = 'Virtuální příkaz proveden.', needsQuote =
     const s = useData.getState();
     if (needsQuote && (!s.settings.canTrade || !s.demo.pricesAt || Math.abs(Date.now() - s.demo.pricesAt) > 10_000)) throw new Error('Živá data nejsou aktuální. Počkej na obnovení připojení.');
     const result = action(); sync();
-    if (message) toast.success(message);
+    if (message) toast.success(translateMessage(message));
     return { ok: true, result };
-  } catch (e) { toast.error(e.message); return { ok: false, msg: e.message }; }
+  } catch (e) { toast.error(translateMessage(e.message)); return { ok: false, msg: e.message }; }
 }
 /** Same shape as the live terminal's confirmed order outcome, shown in the status bar. */
 function recordOrder(order, outcome) {
@@ -276,7 +277,7 @@ export function resetDemo() {
   account.updatePrices(Object.fromEntries(Object.entries(prices).map(([k, v]) => [k, v[0]])));
   sync();
   useData.setState({ latestOrder: null, reviews: {}, chartOrders: {} });
-  toast.success('Nový virtuální účet: 10 000 USD.');
+  toast.success(translateMessage('Nový virtuální účet: 10 000 USD.'));
 }
 export const order = (symbol, side, usd = useUi.getState().size, newsId = null) => {
   const qtyUsd = Number(usd);

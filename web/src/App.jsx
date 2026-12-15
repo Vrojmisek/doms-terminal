@@ -1,3 +1,5 @@
+import { useLanguage } from './useLanguage.js';
+import { tr } from './i18n.js';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Panel, PanelGroup } from 'react-resizable-panels';
 import { Toaster } from 'sonner';
@@ -107,6 +109,7 @@ function StandaloneSpaghetti() {
 }
 
 export default function App() {
+  useLanguage();
   const session = useData((s) => s.session);
   const standaloneSpaghetti = useMemo(
     () => new URLSearchParams(window.location.search).get('view') === 'spaghetti',
@@ -160,16 +163,15 @@ function DisciplineBanner() {
     <div className={`discipline-banner ${disc.dailyHit ? 'danger' : 'warn'}`} role="status">
       <AlertTriangle size={14} aria-hidden="true" />
       <span className="discipline-text">
-        <b>Pozor na disciplínu:</b> {disc.reason} · dnes {pnlText} (WR {wr})
+        <b>{tr("Pozor na disciplínu:")}</b> {disc.reason}{tr(" · dnes ")}{pnlText} (WR {wr})
       </span>
       {disc.cooldownActive && (
         <span className="discipline-cooldown">
-          <Clock size={12} aria-hidden="true" />
-          Doporučená pauza {fmtCountdown(disc.cooldownRemainingSec)}
+          <Clock size={12} aria-hidden="true" />{tr("Doporučená pauza ")}{fmtCountdown(disc.cooldownRemainingSec)}
         </span>
       )}
       <button type="button" className="ghost-button discipline-dismiss" onClick={() => setPref({ disciplineDismissedKey: stats.key })}>
-        {disc.cooldownActive ? 'Přeskočit pauzu' : 'Rozumím'}
+        {disc.cooldownActive ? tr("Přeskočit pauzu") : tr("Rozumím")}
       </button>
     </div>
   );
@@ -181,6 +183,10 @@ function Terminal() {
   const newsScale = useUi((s) => s.newsScale);
   const tradeScale = useUi((s) => s.tradeScale);
   const watchOpen = useUi((s) => s.watchOpen);
+  const chartEffects = useUi((s) => s.chartEffects);
+  useEffect(() => {
+    document.documentElement.dataset.chartFx = chartEffects ? 'on' : 'off';
+  }, [chartEffects]);
 
   useEffect(() => connect(), []);
   useEffect(() => {

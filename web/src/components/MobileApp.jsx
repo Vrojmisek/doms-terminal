@@ -1,3 +1,6 @@
+import { LanguageSwitch } from './LanguageSwitch.jsx';
+import { tr } from '../i18n.js';
+import { useChartTime } from '../useChartTime.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { CandlestickChart, Newspaper, Settings, Wallet } from 'lucide-react';
 import { sizesFor, useData, useUi } from '../store.js';
@@ -10,14 +13,15 @@ import { WatchButton, WatchlistOverlay } from './WatchlistOverlay.jsx';
 
 /** Compact header: account, connection, clock. */
 function MobileTop() {
+  const chartTime = useChartTime();
   const settings = useData((s) => s.settings);
   const wallet = useData((s) => s.wallet);
   const demo = useData((s) => s.demo);
   const connected = useData((s) => s.connected);
   const rtt = useData((s) => s.localRtt);
-  const [now, setNow] = useState(() => new Date());
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 1000);
+    const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, []);
   const tone = !connected ? 'bad' : rtt == null || rtt < 150 ? 'ok' : rtt < 400 ? 'warn' : 'bad';
@@ -29,14 +33,15 @@ function MobileTop() {
         <b>{fmtUsd(wallet?.equity)}</b>
       </span>
       <span className="m-spacer" />
-      <span className={`m-conn ${demo.market==='live' ? tone : 'warn'}`} title={demo.market==='live' ? 'Živá data Hyperliquid · trade[XYZ]; účet pouze virtuální' : 'Tržní data nejsou aktuální; virtuální obchodování čeká na připojení'}>
+      <span className={`m-conn ${demo.market === 'live' ? tone : 'warn'}`} title={demo.market === 'live' ? tr("Živá data Hyperliquid · trade[XYZ]; účet pouze virtuální") : tr("Tržní data nejsou aktuální; virtuální obchodování čeká na připojení")}>
         <i />
-        <span>{demo.market==='live' ? 'Hyperliquid' : 'data · pauza'}</span>
+        <span>{demo.market === 'live' ? 'Hyperliquid' : tr("data · pauza")}</span>
       </span>
-      <b className="m-clock">{now.toLocaleTimeString('cs-CZ', { hour12: false })}</b>
+      <LanguageSwitch compact />
+      <b className="m-clock">{chartTime.clock(now)}</b>
       <WatchButton />
       <HelpButton />
-      <button className="icon-button" aria-label="Nastavení" onClick={() => useUi.getState().setSettingsOpen(true)}>
+      <button className="icon-button" aria-label={tr("Nastavení")} onClick={() => useUi.getState().setSettingsOpen(true)}>
         <Settings size={18} />
       </button>
     </header>
@@ -50,7 +55,7 @@ function MobileSizes({ symbol }) {
   const size = useUi((s) => s.size);
   const setSize = useUi((s) => s.setSize);
   return (
-    <div className="m-sizes segmented" role="radiogroup" aria-label="Výchozí velikost pro nabídku grafu">
+    <div className="m-sizes segmented" role="radiogroup" aria-label={tr("Výchozí velikost pro nabídku grafu")}>
       {quickSizes.map((s, i) => (
         <button key={i} role="radio" aria-checked={size === s} className={size === s ? 'on' : ''} onClick={() => setSize(s)}>
           ${fmtSize(shown[i] ?? s)}
@@ -110,19 +115,19 @@ export function MobileApp() {
         </section>
         <WatchlistOverlay onSelect={() => setTab('chart')} />
       </main>
-      <nav className="m-tabs" aria-label="Sekce">
+      <nav className="m-tabs" aria-label={tr("Sekce")}>
         <button className={tab === 'news' ? 'on' : ''} onClick={() => setTab('news')}>
           <Newspaper size={20} />
-          Zprávy
+          {tr("Zprávy")}
           {unseen > 0 && <span className="m-badge">{unseen > 99 ? '99+' : unseen}</span>}
         </button>
         <button className={tab === 'chart' ? 'on' : ''} onClick={() => setTab('chart')}>
           <CandlestickChart size={20} />
-          Graf
+          {tr("Graf")}
         </button>
         <button className={tab === 'account' ? 'on' : ''} onClick={() => setTab('account')}>
           <Wallet size={20} />
-          Pozice
+          {tr("Pozice")}
           {positions > 0 && <span className="m-badge">{positions}</span>}
         </button>
       </nav>

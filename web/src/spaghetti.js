@@ -1,3 +1,4 @@
+import { tr, onLanguage } from './i18n.js';
 // Pure relative-strength (Spaghetti) calculations: basket selection, dynamic visible-range
 // rebasing, S&P 500 spread mode, and non-overlapping right-edge label placement.
 // Public demo: the live terminal's BTC benchmark is the trade[XYZ] S&P 500 index perpetual.
@@ -13,15 +14,18 @@ export const SPAGHETTI_INTERVALS = [
   ['D', '1D'],
 ];
 
-export const SPAGHETTI_BASKETS = [
-  ['watchlist', 'Watchlist'],
-  ['positions', 'Pozice'],
-  ['majors', 'Mag 7'],
-  ['gainers', 'Gainers'],
-  ['losers', 'Losers'],
-  ['volume', 'Objem'],
-  ['custom', 'Vlastní'],
-];
+export let SPAGHETTI_BASKETS;
+onLanguage(() => {
+  SPAGHETTI_BASKETS = [
+    ['watchlist', 'Watchlist'],
+    ['positions', tr("Pozice")],
+    ['majors', 'Mag 7'],
+    ['gainers', 'Gainers'],
+    ['losers', 'Losers'],
+    ['volume', tr("Objem")],
+    ['custom', tr("Vlastní")],
+  ];
+});
 
 export const MAJORS_SYMBOLS = ['AAPL', 'MSFT', 'NVDA', 'AMZN', 'GOOGL', 'META', 'TSLA'];
 
